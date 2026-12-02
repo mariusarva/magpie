@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141218">
+<title>Magpie</title>
+<style>
+  @import "/internal/insets.css";
+
+  :root {
+    --bg: #141218;
+    --card: #211f26;
+    --card-2: #2b2930;
+    --text: #e6e0e9;
+    --muted: #938f99;
+    --divider: rgba(255, 255, 255, .08);
+    --press: rgba(255, 255, 255, .08);
+    --accent: #a7c4ff;
+    --ok: #8ed4a8;
+    --err: #ff9a9a;
+    --nav-h: 58px;
+    --mono: ui-monospace, "Roboto Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f5f9;
+      --card: #ffffff;
+      --card-2: #ebe9f2;
+      --text: #1b1b20;
+      --muted: #6f6c7a;
+      --divider: rgba(0, 0, 0, .07);
+      --press: rgba(0, 0, 0, .05);
+      --accent: #3b62b8;
+      --ok: #12805c;
+      --err: #c23b3b;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html { height: 100%; background: var(--bg); }
+  body {
+    margin: 0; height: 100%;
+    background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    max-width: 600px; margin-inline: auto;
+    overflow: hidden;
+  }
+
+  /* ---------- 整屏：app 撑满视口，stage 吃剩余，nav 在流里 ---------- */
+  .app {
+    height: 100%;
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .stage {
+    flex: 1 1 auto; min-height: 0;
+    display: flex; flex-direction: column;
+    padding: calc(max(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)), 26px) + 10px) 16px 10px;
+  }
+  .page { display: none; min-height: 0; flex: 1 1 auto; flex-direction: column; }
+  .page.active { display: flex; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+  .head {
+    display: flex; align-items: baseline; gap: 10px;
+    padding: 0 4px 10px; flex: 0 0 auto;
+  }
+  .title {
+    margin: 0;
+    font-size: 26px; font-weight: 600; letter-spacing: -.015em;
+  }
+
+  /* ---------- 主状态卡 ---------- */
+  .hero {
+    display: flex; align-items: center; gap: 15px;
+    padding: 12px 16px; border-radius: 24px;
+    background: var(--card-2); flex: 0 0 auto;
+  }
+  .hero-ic {
+    width: 46px; height: 46px; border-radius: 50%; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--press); color: var(--muted);
+    transition: color .2s, background .2s;
+  }
+  .hero-ic svg { width: 26px; height: 26px; }
+  .hero.on .hero-ic { color: var(--ok); background: rgba(142, 212, 168, .13); }
+  .hero.off .hero-ic { color: var(--err); background: rgba(255, 154, 154, .12); }
+  .hero-tx { min-width: 0; flex: 1 1 auto; }
+  .hero-t { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 600; }
+  .chip {
+    font: 500 11px/1 var(--mono);
+    padding: 4px 7px; border-radius: 7px;
+    background: var(--press); color: var(--muted);
+  }
+  .hero-s {
+    margin-top: 3px; font-size: 12.5px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  /* ---------- 分组标题 ---------- */
+  .label {
+    display: flex; align-items: center;
+    padding: 12px 6px 6px; font-size: 12.5px; color: var(--muted);
+    flex: 0 0 auto;
+  }
+  .label-acts { margin-left: auto; display: flex; gap: 2px; }
+
+  /* ---------- 卡片与行 ---------- */
+  .card {
+    background: var(--card); border-radius: 20px; overflow: hidden;
+    flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0;
+  }
+  .row { display: flex; align-items: center; gap: 13px; padding: 9px 15px; flex: 1 1 auto; min-height: 0; }
+  .row + .row, .note { border-top: 1px solid var(--divider); }
+  .ric {
+    width: 24px; height: 24px; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted);
+  }
+  .ric svg { width: 22px; height: 22px; }
+  .rtx { flex: 1 1 auto; min-width: 0; }
+  .rt { font-size: 14.5px; }
+  .rv {
+    margin-top: 2px; font: 12.5px/1.45 var(--mono); color: var(--muted);
+    word-break: break-all; overflow-wrap: anywhere;
+    -webkit-user-select: text; user-select: text;
+  }
+  .rv.masked { font-family: inherit; letter-spacing: .06em; }
+  .racts { display: flex; gap: 2px; flex: 0 0 auto; }
+  .act {
+    border: 0; background: transparent; color: var(--accent);
+    font: 600 12.5px/1 inherit; font-family: inherit;
+    padding: 8px 10px; border-radius: 10px; cursor: pointer; flex: 0 0 auto;
+  }
+  .act:active { background: var(--press); }
+  .act:disabled { opacity: .4; }
+  .note { padding: 8px 15px 10px; flex: 0 0 auto; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+
+  /* ---------- 日志页 ---------- */
+  .logcard {
+    flex: 1 1 auto; min-height: 0;
+    display: flex; flex-direction: column;
+  }
+  pre#log {
+    flex: 1 1 auto; min-height: 0; margin: 0;
+    padding: 13px 15px 15px;
+    font: 11.5px/1.55 var(--mono); color: var(--muted);
+    overflow: auto; white-space: pre-wrap;
+    word-break: normal; overflow-wrap: anywhere;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* ---------- 进入控制台 ---------- */
+  .gap { flex: 0 0 auto; height: 16px; }
+  .spacer { flex: 1 1 auto; min-height: 8px; }
+  .label, .head, .hero, .enter { flex: 0 0 auto; }
+  .enter {
+    width: 100%; height: 48px; margin: 0 0 0;
+    display: flex; align-items: center; justify-content: center; gap: 9px;
+    border: 0; border-radius: 18px;
+    background: rgba(167, 196, 255, .14); color: var(--accent);
+    font: 600 15px/1 inherit; font-family: inherit;
+    cursor: pointer; flex: 0 0 auto;
+    transition: background .15s, opacity .15s;
+  }
+  .enter:active { background: rgba(167, 196, 255, .22); }
+  .enter.off { opacity: .45; }
+  .enter svg { width: 19px; height: 19px; }
+  @media (prefers-color-scheme: light) {
+    .enter { background: rgba(59, 98, 184, .11); }
+    .enter:active { background: rgba(59, 98, 184, .18); }
+  }
+
+  /* ---------- 底部导航 ---------- */
+  .nav {
+    flex: 0 0 auto;
+    height: calc(var(--nav-h) + var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+    padding-bottom: max(var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)), 0px);
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    background: var(--bg);
+    border-top: 1px solid var(--divider);
+    z-index: 50;
+  }
+  .nav-i {
+    flex: 1 1 0; max-width: 170px; height: 100%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    border: 0; background: transparent; cursor: pointer;
+    color: var(--muted); font: 500 11px/1 inherit; font-family: inherit;
+    padding: 0;
+  }
+  .nav-i .pill {
+    width: 52px; height: 28px; border-radius: 14px;
+    display: flex; align-items: center; justify-content: center;
+    transition: background .18s;
+  }
+  .nav-i svg { width: 20px; height: 20px; }
+  .nav-i.on { color: var(--accent); }
+  .nav-i.on .pill { background: var(--press); }
+
+  /* ---------- toast ---------- */
+  #toast {
+    position: fixed; left: 50%;
+    bottom: calc(var(--nav-h) + env(safe-area-inset-bottom) + 18px);
+    transform: translateX(-50%) translateY(10px);
+    background: #303038; color: #fff;
+    padding: 10px 16px; border-radius: 12px;
+    font-size: 13px; max-width: 86vw; text-align: center;
+    opacity: 0; pointer-events: none;
+    transition: opacity .18s, transform .18s; z-index: 99;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="app">
+<div class="stage">
+
+  <!-- ========== 首页 ========== -->
+  <div class="page active" id="page-home">
+    <div class="head"><h1 class="title">Magpie</h1></div>
+
+    <div class="hero" id="hero">
+      <div class="hero-ic">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+             stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/><path d="M8.4 12.2l2.5 2.5 4.7-5"/>
+        </svg>
+      </div>
+      <div class="hero-tx">
+        <div class="hero-t"><span id="statusText">检测中</span><span class="chip" id="statusVer">—</span></div>
+        <div class="hero-s" id="statusSub">读取状态中…</div>
+      </div>
+    </div>
+
+    <div class="label">接入</div>
+    <div class="card">
+      <div class="row">
+        <span class="ric">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.2 13.6a4 4 0 0 0 5.6.2l2.6-2.6a4 4 0 0 0-5.6-5.6l-1.1 1.1"/>
+            <path d="M13.8 10.4a4 4 0 0 0-5.6-.2l-2.6 2.6a4 4 0 0 0 5.6 5.6l1.1-1.1"/>
+          </svg>
+        </span>
+        <div class="rtx"><div class="rt">接口地址</div><div class="rv" id="vApiUrl">—</div></div>
+        <button class="act" data-copy="vApiUrl">复制</button>
+      </div>
+
+      <div class="row">
+        <span class="ric">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="8.2" cy="12" r="3.4"/><path d="M11.6 12H20"/>
+            <path d="M17.4 12v3.1"/><path d="M14.6 12v2.4"/>
+          </svg>
+        </span>
+        <div class="rtx"><div class="rt">API Key</div><div class="rv masked" id="vApiKey">—</div></div>
+        <div class="racts">
+          <button class="act" id="btnEyeApi">显示</button>
+          <button class="act" data-copy="vApiKeyReal">复制</button>
+        </div>
+      </div>
+
+      <div class="row" id="fLanApi" style="display:none">
+        <span class="ric">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3.6 9.4a13 13 0 0 1 16.8 0"/><path d="M6.7 12.9a9 9 0 0 1 10.6 0"/>
+            <path d="M9.8 16.3a5 5 0 0 1 4.4 0"/><circle cx="12" cy="19.3" r="1"/>
+          </svg>
+        </span>
+        <div class="rtx"><div class="rt">局域网</div><div class="rv" id="vLanApi">—</div></div>
+        <button class="act" data-copy="vLanApi">复制</button>
+      </div>
+
+      <div class="note" id="tipApi"></div>
+    </div>
+
+    <div class="label">更新</div>
+    <div class="card">
+      <div class="row">
+        <span class="ric">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 4.2v11"/><path d="M7.8 11.4 12 15.6l4.2-4.2"/><path d="M4.6 19.4h14.8"/>
+          </svg>
+        </span>
+        <div class="rtx"><div class="rt">当前版本</div><div class="rv" id="vUpdVer">—</div></div>
+        <div class="racts">
+          <button class="act" id="btnCheck">检查</button>
+          <button class="act" id="btnUpdate">更新</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <span class="ric">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+               stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 11.6V5.4A1.4 1.4 0 0 1 5.4 4h6.2L20 12.4 12.4 20 4 11.6Z"/>
+            <circle cx="8.4" cy="8.4" r="1.2"/>
+          </svg>
+        </span>
+        <div class="rtx"><div class="rt">最新版本</div><div class="rv" id="vUpdLatest">—</div></div>
+      </div>
+
+      <div class="note" id="updMsg">只有点这里才会检查并下载。</div>
+    </div>
+
+    <div class="gap"></div>
+
+    <button class="enter off" id="btnOpen" type="button">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8.5 5.6v12.8l9.6-6.4-9.6-6.4Z"/>
+      </svg>
+      <span id="enterSub">进入控制台</span>
+    </button>
+  </div>
+
+  <!-- ========== 日志 ========== -->
+  <div class="page" id="page-log">
+    <div class="head"><h1 class="title">日志</h1></div>
+    <div class="label" style="padding-top:0">
+      最近 40 行 · 5 秒刷新
+      <span class="label-acts">
+        <button class="act" id="btnLogCopy">复制</button>
+        <button class="act" id="btnLogClear">清除</button>
+      </span>
+    </div>
+    <div class="card logcard">
+      <pre id="log">加载中…</pre>
+    </div>
+  </div>
+
+</div>
+
+<nav class="nav">
+  <button class="nav-i on" data-page="page-home">
+    <span class="pill">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4.2 10.6 12 4.2l7.8 6.4V19a1 1 0 0 1-1 1h-4.4v-5.6H9.6V20H5.2a1 1 0 0 1-1-1v-8.4Z"/>
+      </svg>
+    </span>首页
+  </button>
+  <button class="nav-i" data-page="page-log">
+    <span class="pill">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
+           stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4.4 6.4h15.2"/><path d="M4.4 12h15.2"/><path d="M4.4 17.6h9.6"/>
+      </svg>
+    </span>日志
+  </button>
+</nav>
+</div>
+
+<div id="toast"></div>
+<span id="vApiKeyReal" style="display:none"></span>
+
+<script>
+/* 首页 + 日志两页，底部导航切换；数据来自同目录 status.json / version.txt / update.json。 */
+
+function $(id) { return document.getElementById(id); }
+
+/* WebView 里 100dvh 不一定算得出真实高度，这里直接量 window.innerHeight 写进 --vh。 */
+function fitViewport() {
+  document.documentElement.style.setProperty('--vh', window.innerHeight + 'px');
+}
+fitViewport();
+window.addEventListener('resize', fitViewport);
+window.addEventListener('orientationchange', function () { setTimeout(fitViewport, 120); });
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', fitViewport);
+}
+
+function toast(msg) {
+  var el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(function () { el.classList.remove('show'); }, 1600);
+}
+
+/* ---------- 页面切换 ---------- */
+var navBtns = document.querySelectorAll('.nav-i');
+for (var i = 0; i < navBtns.length; i++) {
+  navBtns[i].addEventListener('click', function () {
+    var target = this.getAttribute('data-page');
+    var pages = document.querySelectorAll('.page');
+    for (var j = 0; j < pages.length; j++) pages[j].classList.remove('active');
+    for (var k = 0; k < navBtns.length; k++) navBtns[k].classList.remove('on');
+    $(target).classList.add('active');
+    this.classList.add('on');
+    fitViewport();
+    if (target === 'page-log') loadLog();
+  });
+}
+
+/* ---------- 复制 ---------- */
+function copyText(text) {
+  if (!text || text === '—') { toast('没有可复制内容'); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text)
+      .then(function () { toast('已复制'); })
+      .catch(function () { fallbackCopy(text); });
+  } else {
+    fallbackCopy(text);
+  }
+}
+function fallbackCopy(text) {
+  var ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); toast('已复制'); }
+  catch (e) { toast('复制失败，请长按选择'); }
+  document.body.removeChild(ta);
+}
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  while (t && t !== document.body) {
+    if (t.hasAttribute && t.hasAttribute('data-copy')) break;
+    t = t.parentNode;
+  }
+  if (!t || t === document.body) return;
+  var el = $(t.getAttribute('data-copy'));
+  copyText(el ? (el.textContent || '') : '');
+});
+
+/* ---------- 状态 / 接入 ---------- */
+var runUrl = '';
+var running = false;
+var apiKey = '';
+var apiKeyVisible = false;
+var binVer = '';
+
+function paintHero() {
+  var hero = $('hero'), btn = $('btnOpen');
+  hero.className = 'hero ' + (running ? 'on' : 'off');
+  $('statusText').textContent = running ? '运行中' : '已停止';
+  if (running && runUrl) { btn.classList.remove('off'); $('enterSub').textContent = '进入控制台'; }
+  else { btn.classList.add('off'); $('enterSub').textContent = '服务未运行'; }
+}
+
+function paintApiKey() {
+  var el = $('vApiKey');
+  if (apiKeyVisible && apiKey) { el.textContent = apiKey; el.className = 'rv'; }
+  else { el.textContent = apiKey ? '点击「显示」查看' : '未创建'; el.className = 'rv masked'; }
+}
+
+$('btnEyeApi').addEventListener('click', function () {
+  apiKeyVisible = !apiKeyVisible;
+  this.textContent = apiKeyVisible ? '隐藏' : '显示';
+  paintApiKey();
+});
+
+function uptimeText(startedAt) {
+  if (!startedAt) return '';
+  var s = Math.max(0, Math.floor(Date.now() / 1000 - startedAt));
+  var d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+  if (d > 0) return d + ' 天 ' + h + ' 小时';
+  if (h > 0) return h + ' 小时 ' + m + ' 分';
+  if (m > 0) return m + ' 分钟';
+  return s + ' 秒';
+}
+
+function loadVersion() {
+  return fetch('version.txt?t=' + Date.now())
+    .then(function (r) { return r.ok ? r.text() : ''; })
+    .then(function (t) {
+      binVer = (t || '').trim();
+      $('statusVer').textContent = binVer ? ('v' + binVer) : '—';
+      $('vUpdVer').textContent = binVer || '—';
+    })
+    .catch(function () { $('statusVer').textContent = '—'; });
+}
+
+function loadStatus() {
+  loadVersion();
+  fetch('status.json?t=' + Date.now())
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (d) {
+      running = !!(d && d.running);
+      runUrl = (d && d.webUrlKey) || '';
+      paintHero();
+
+      var bits = [];
+      if (running && d.pid) bits.push('PID ' + d.pid);
+      var up = running ? uptimeText(d.startedAt) : '';
+      if (up) bits.push('已运行 ' + up);
+      $('statusSub').textContent = bits.length ? bits.join(' · ') : (running ? '' : '服务未启动，先在模块卡片里执行一次');
+
+      $('vApiUrl').textContent = d.apiUrl || '—';
+      $('vLanApi').textContent = d.lanApiUrl || '—';
+      $('fLanApi').style.display = (d.lanOpen && d.lanApiUrl) ? '' : 'none';
+      apiKey = d.apiKey || '';
+      $('vApiKeyReal').textContent = apiKey;
+      paintApiKey();
+      $('tipApi').textContent = !d.apiKey
+        ? '还没有 API Key。在终端执行 magpie gateway-key add 名字 创建。'
+        : (d.lanOpen
+          ? '局域网已开放：其它设备用「局域网」地址 + 同一个 Key。'
+          : '仅本机可用。需其它设备访问时把监听地址改成 0.0.0.0。');
+    })
+    .catch(function () {
+      running = false; runUrl = '';
+      paintHero();
+      $('statusSub').textContent = '状态读取失败';
+    });
+}
+
+/* ---------- 日志 ---------- */
+var logPausedUntil = 0;
+
+function loadLog() {
+  if (Date.now() < logPausedUntil) return;
+  fetch('lastlog.txt?t=' + Date.now())
+    .then(function (r) { return r.ok ? r.text() : Promise.reject('HTTP ' + r.status); })
+    .then(function (t) { $('log').textContent = t.trim() || '（暂无日志）'; })
+    .catch(function () { $('log').textContent = '（无法读取日志）'; });
+}
+
+$('btnLogCopy').addEventListener('click', function () {
+  var t = $('log').textContent || '';
+  if (!t || t === '加载中…' || t === '（暂无日志）' || t === '（已清除）') {
+    toast('没有可复制内容');
+    return;
+  }
+  copyText(t);
+});
+
+$('btnLogClear').addEventListener('click', function () {
+  var done = false;
+  if (window.ksu && typeof window.ksu.exec === 'function') {
+    try {
+      window.ksu.exec('sh /data/adb/modules/magpie/scripts/magpie-log-clear.sh');
+      done = true;
+    } catch (e) { done = false; }
+  }
+  logPausedUntil = Date.now() + 8000;
+  $('log').textContent = '（已清除）';
+  toast(done ? '日志已清除' : '只清了显示，管理器不支持直接执行');
+});
+
+/* ---------- 进入控制台 ---------- */
+$('btnOpen').addEventListener('click', function () {
+  if (!running) { toast('服务未运行，先在模块卡片里执行一次'); return; }
+  if (!runUrl) { toast('入口还没就绪，稍等一秒再点'); return; }
+  window.location.href = runUrl;
+});
+
+/* ---------- 手动更新 ---------- */
+var updTimer = null;
+var pollFails = 0;
+var needPoll = false;
+
+function setUpdateBusy(on) {
+  var a = $('btnCheck'), b = $('btnUpdate');
+  if (a) a.disabled = on;
+  if (b) b.disabled = on;
+}
+
+function pollUpdate() {
+  if (updTimer) { clearTimeout(updTimer); updTimer = null; }
+  fetch('update.json?t=' + Date.now())
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (st) {
+      if (!st) return;
+      pollFails = 0;
+      if ($('vUpdLatest')) $('vUpdLatest').textContent = st.latest || '—';
+      if ($('updMsg') && st.msg) $('updMsg').textContent = st.msg;
+      if ($('vUpdVer') && st.current) $('vUpdVer').textContent = st.current;
+      var hb = st.hb || st.ts;
+      var stale = hb && (Date.now() / 1000 - hb > 90);
+      if (st.running && stale) {
+        if ($('updMsg')) $('updMsg').textContent = '更新进程已退出，可重新点「更新」';
+        setUpdateBusy(false);
+        return;
+      }
+      setUpdateBusy(!!st.running);
+      needPoll = !!st.running;
+      if (document.hidden) return;
+      if (needPoll) updTimer = setTimeout(pollUpdate, 3000);
+    })
+    .catch(function () {
+      if (pollFails < 20) {
+        pollFails++;
+        if (!document.hidden) updTimer = setTimeout(pollUpdate, 5000);
+      }
+    });
+}
+
+function runUpdate(mode) {
+  if (!(window.ksu && typeof window.ksu.exec === 'function')) {
+    toast('此管理器不支持直接执行，请用模块卡片的「执行」后重试');
+    return;
+  }
+  try {
+    window.ksu.exec('MAGPIE_DETACH=1 sh /data/adb/modules/magpie/scripts/magpie-update-now.sh ' + mode);
+  } catch (e) {
+    toast('执行失败: ' + e);
+    return;
+  }
+  toast(mode === 'check' ? '正在检查…' : '已开始更新…');
+  setUpdateBusy(true);
+  if ($('updMsg')) $('updMsg').textContent = (mode === 'check' ? '正在检查…' : '正在更新…');
+  setTimeout(pollUpdate, 800);
+}
+
+$('btnCheck').addEventListener('click', function () { runUpdate('check'); });
+$('btnUpdate').addEventListener('click', function () { runUpdate('all'); });
+
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) return;
+  fitViewport();
+  loadStatus();
+  if (needPoll || updTimer === null) pollUpdate();
+});
+
+loadStatus();
+loadLog();
+pollUpdate();
+setInterval(function () {
+  if (document.hidden) return;
+  loadStatus();
+  if ($('page-log').classList.contains('active')) loadLog();
+}, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,575 @@
+#!/system/bin/sh
+# magpie 服务控制: magpie.service {start|stop|restart|status}
+
+export PATH="/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:$PATH"
+
+# v0.6.8: 先加载模块内默认值，再由 /data 用户配置覆盖。
+# 旧逻辑只读 /data/adb/magpie/scripts/magpie.config，那份是首装时
+# 的副本，新版本加的配置项（MAGPIE_GH_MIRRORS / MAGPIE_BIN_WIFI_ONLY）
+# 永远不会生效。
+[ -f /data/adb/modules/magpie/scripts/magpie.config ] && . /data/adb/modules/magpie/scripts/magpie.config 2>/dev/null
+CONF=/data/adb/magpie/scripts/magpie.config
+[ -f "$CONF" ] || CONF="$(dirname "$0")/magpie.config"
+. "$CONF"
+
+BIN="$magpie_path/bin/magpie"
+RUN="$magpie_path/run"
+PIDFILE="$RUN/magpie.pid"
+LOG="$RUN/magpie.log"
+
+WEB_HOST=${MAGPIE_WEB_ADDR:-"${MAGPIE_ADDR%:*}:3430"}
+WEB_PORT=${WEB_HOST##*:}
+
+# 密钥固定, 否则每次重启 WebUI 链接都变
+WEB_KEY_FILE="$magpie_path/data/web.key"
+if [ -s "$WEB_KEY_FILE" ]; then
+  WEB_KEY=$(cat "$WEB_KEY_FILE" 2>/dev/null)
+else
+  WEB_KEY=$(tr -dc 'a-f0-9' < /dev/urandom 2>/dev/null | head -c 32)
+  [ -n "$WEB_KEY" ] && echo "$WEB_KEY" > "$WEB_KEY_FILE"
+fi
+# v0.6.8: 历史文件是 666，虽然 /data/adb 本身 700 挡住了普通 App，
+# 仍按最小权限收回 600。
+chmod 600 "$WEB_KEY_FILE" 2>/dev/null
+# 根路径返回 401, 浏览器必须带 key
+WEB_URL="http://127.0.0.1:$WEB_PORT/?k=$WEB_KEY"
+
+log() { echo "$(date +'%H:%M:%S') [$1] $2"; }
+
+# ---------- 日志清理 ----------
+# 超过 5 MB 归档为 .1, 只留一份
+LOG_MAX_BYTES=5242880
+
+rotate_log() {
+  _f="$1"
+  [ -f "$_f" ] || return 0
+  _sz=$(stat -c %s "$_f" 2>/dev/null)
+  [ -n "$_sz" ] || return 0
+  if [ "$_sz" -gt "$LOG_MAX_BYTES" ] 2>/dev/null; then
+    mv -f "$_f" "$_f.1" 2>/dev/null && {
+      : > "$_f" 2>/dev/null
+      chmod 0600 "$_f" 2>/dev/null
+      log Info "日志超过 5MB, 已归档为 ${_f##*/}.1"
+    }
+  fi
+}
+
+clean_logs() {
+  rotate_log "$LOG"
+}
+
+# ---------- Android 网络适配 ----------
+# DNS 走公网: Go 在 Android 上没有 resolv.conf 会去查 ::1:53。
+# 用 DNS_LOCAL_HOSTNAMES 而不是本地 dnsmasq —— 监听 53 会和系统热点的
+# dnsmasq 抢端口, 导致热点刚开就被撤销 (v0.2 的坑, 详见 CHANGELOG)。
+USER_STOPPED="$RUN/.user_stopped"
+CA_BUNDLE="$magpie_path/data/certs/ca-bundle.crt"
+ETC_SEED="$RUN/etc_seed"
+
+mkdir -p "$RUN" "$magpie_path/data"
+
+# ---------- DNS 上游列表 ----------
+# 顺序: 系统 netd 下发的主 DNS (net.dns1..4, 一般就是路由器/运营商, 最可靠)
+#       → 用户配置 MAGPIE_DNS → 国内公共 DNS 兜底。
+# 不再默认写 8.8.8.8: 国内网络到它常年 ENETUNREACH, 放在列表里只会让
+# 每次解析先浪费一轮超时 (v0.4 日志里那条 "network is unreachable" 就是它)。
+dns_servers() {
+  _seen=""
+  _out=""
+  for _s in \
+    "$(getprop net.dns1 2>/dev/null)" "$(getprop net.dns2 2>/dev/null)" \
+    "$(getprop net.dns3 2>/dev/null)" "$(getprop net.dns4 2>/dev/null)" \
+    ${MAGPIE_DNS:-} 223.5.5.5 119.29.29.29 114.114.114.114; do
+    case "$_s" in
+      ''|0.0.0.0|127.*|::*|fe80*|"::1") continue ;;
+    esac
+    case " $_seen " in *" $_s "*) continue ;; esac
+    _seen="$_seen $_s"
+    _out="$_out $_s"
+  done
+  echo "$_out" | sed 's/^ *//'
+}
+DNS_SERVERS=$(dns_servers)
+[ -n "$DNS_SERVERS" ] || DNS_SERVERS="223.5.5.5 119.29.29.29 114.114.114.114"
+
+# ---------- 局域网 IP ----------
+# 排除 fake-ip (mihomo/Clash 的 198.18.0.0/15), 否则日志里是连不上的地址。
+# status.sh 用同一套规则。
+is_usable_lan_ip() {
+  case "$1" in
+    ''|0.0.0.0|127.*|169.254.*|198.18.*|198.19.*) return 1 ;;
+  esac
+  return 0
+}
+
+lan_ip() {
+  # 优先 Wi-Fi, 其次蜂窝共享口
+  for _if in wlan0 wlan1 ccmni0 ccmni1; do
+    for _a in $(ip -4 addr show "$_if" 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p'); do
+      is_usable_lan_ip "$_a" && { echo "$_a"; return 0; }
+    done
+  done
+  # 兜底: 任意网卡
+  for _a in $(ip -4 -o addr show 2>/dev/null | sed -n 's/.*inet \([0-9.]*\)\/.*/\1/p'); do
+    is_usable_lan_ip "$_a" && { echo "$_a"; return 0; }
+  done
+  return 1
+}
+
+# 2026-11-05 v0.7.0: pidof 与 kill -0 都可能命中已消失/僵尸的 PID，
+# 单独用来判断"服务在不在"会误判。这里必须落到 /proc/PID/cmdline 上，
+# 确认那确实是一个跑到 magpie 二进制的进程。
+magpie_pid() {
+  for _p in $(pidof magpie 2>/dev/null); do
+    [ -r "/proc/$_p/cmdline" ] || continue
+    case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
+      *magpie*) echo "$_p"; return 0 ;;
+    esac
+  done
+  return 1
+}
+
+running() {
+  # pid 文件不可靠; 进程真在就必须认, 否则守护会重复拉起
+  if [ -f "$PIDFILE" ]; then
+    pid=$(cat "$PIDFILE" 2>/dev/null)
+    case "$pid" in
+      ''|*[!0-9]*) : ;;
+      *)
+        if [ -r "/proc/$pid/cmdline" ]; then
+          case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" in
+            *magpie*) echo "$pid"; return 0 ;;
+          esac
+        fi
+        ;;
+    esac
+    rm -f "$PIDFILE" 2>/dev/null
+  fi
+
+  pid=$(magpie_pid)
+  if [ -n "$pid" ]; then
+    echo "$pid" > "$PIDFILE" 2>/dev/null
+    echo "$pid"
+    return 0
+  fi
+  return 1
+}
+
+# ---------- 旧版残留清理 ----------
+# v0.2 自带 dnsmasq 监听 ::1:53 给 Go 用, 升级后必须停掉, 否则它继续占着
+# 53 端口, 系统热点的 dnsmasq 起不来, 热点又会被撤销 (v0.2 的老坑)。
+# 两条底线:
+#   1. 绝不 pkill dnsmasq —— 系统热点那个也叫 dnsmasq, 杀了热点直接废
+#   2. 不能只信 pid 文件 —— 覆盖安装时老进程还活着, pid 文件却是重启前的旧值,
+#      按 pid 杀只会杀错或空跑, 这正是"刷了新包旧 dnsmasq 还在"的原因
+# 认人只认命令行: 老版监听 listen-address=::1,
+# 系统那个是 --listen-mark 0xf0063 --user dns_tether, 混不了。
+legacy_kind() {
+  # $1=pid; 命中则打印 dnsmasq 或 keep, 认不出返回 1
+  case "$1" in ''|*[!0-9]*) return 1 ;; esac
+  [ -r "/proc/$1/cmdline" ] || return 1
+  _cl=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)
+  case "$_cl" in
+    *listen-address=::1*) echo dnsmasq; return 0 ;;
+    "sleep 2147483647 "*)
+      # 只认撑着 dnsmasq.fifo 的那个, 不碰别的模块的 sleep
+      ls -l "/proc/$1/fd" 2>/dev/null | grep -q 'dnsmasq\.fifo' && { echo keep; return 0; }
+      ;;
+  esac
+  return 1
+}
+
+# 先 TERM 再 KILL, 并等到进程真的消失才返回
+stop_pid() {
+  kill "$1" 2>/dev/null || return 0
+  _i=0
+  while kill -0 "$1" 2>/dev/null && [ "$_i" -lt 20 ]; do
+    sleep 0.1; _i=$((_i + 1))
+  done
+  kill -9 "$1" 2>/dev/null
+  return 0
+}
+
+cleanup_legacy_dnsmasq() {
+  _cands="$(cat "$RUN/dnsmasq.pid" 2>/dev/null) $(cat "$RUN/dnsmasq.keep.pid" 2>/dev/null)"
+  for _n in dnsmasq sleep; do
+    _cands="$_cands $(pidof "$_n" 2>/dev/null)"
+  done
+
+  _seen=""; _found=""
+  for _p in $_cands; do
+    case " $_seen " in *" $_p "*) continue ;; esac
+    _kind=$(legacy_kind "$_p") || continue
+    _seen="$_seen $_p"
+    stop_pid "$_p"
+    _found="$_found $_p($_kind)"
+  done
+
+  [ -n "$_found" ] && log Info "已清理旧版 dnsmasq 残留:$_found"
+  rm -f "$RUN/dnsmasq.pid" "$RUN/dnsmasq.keep.pid" "$RUN/dnsmasq.fifo" "$RUN/dnsmasq.log" 2>/dev/null
+  return 0
+}
+
+# ---------- DNS: resolv.conf 种子 ----------
+# Android 上 /etc 是指向 /system/etc 的符号链接, 而 /system/etc 里没有
+# resolv.conf。静态编译的 Go 找不到它就退回 ::1:53 —— 那个地址上没有任何
+# DNS 服务, 于是 npm / GitHub 的元数据查询全部失败, WebUI 插件市场里凡是
+# 既无 github 来源又查不到 npm 版本的插件就一律显示"即将上线"。
+#
+# /system/etc 是只读 erofs, 写不进去; overlayfs 在 KernelSU 上挂不起来
+# (mount 返回 Invalid argument)。可行做法是在私有 mount namespace 里把
+# 一份带 resolv.conf 的目录 bind 到 /system/etc 顶上。
+#
+# 为什么要整份复制而不是只 bind 一个文件: 单挂 resolv.conf 会把 hosts、
+# security/cacerts 全遮掉, HTTPS 直接挂。复制一次约 7MB, 之后复用。
+# 注意必须在 unshare 之前调用, 此时 /system/etc 还是原始只读挂载。
+# 写 resolv.conf。v0.5 起每次 start 都重写 —— v0.4 只在首次复制时写一次,
+# 换 WiFi / 换运营商之后上游还是旧的, 一辈子不会更新。
+# options 行是给 Go 的: 默认 5s×2 次, 遇到不可达的 DNS 要卡 10 秒, 改成 2s×2。
+# ---------- unshare 实现探测 (v0.6.9) ----------
+# 同一个 --propagation 参数在不同实现上行为不同：
+#   busybox unshare 支持 --propagation private
+#   Toybox  unshare 只认 [-imnpuUr]，给 --propagation 直接报 Unknown option
+# 旧代码写死 `unshare -m --propagation private`，一旦解析到 Toybox，
+# 子 shell 立刻退出、magpie 根本没启动，更新脚本等 60 秒后误判“新版本起不来”
+# 并回滚（2026-11-05 06:26 实测：0.1.3000 明明能跑，却因此被回滚）。
+# 这里按能力探测，优先 busybox，退化顺序：带 private → 不带 private → 放弃绑定。
+UNSHARE_CMD=""
+
+pick_unshare() {
+  [ -n "$UNSHARE_CMD" ] && return 0
+  for _b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do
+    [ -x "$_b" ] || continue
+    "$_b" --list 2>/dev/null | grep -qx unshare || continue
+    if "$_b" unshare -m --propagation private true 2>/dev/null; then
+      UNSHARE_CMD="$_b unshare -m --propagation private"
+      return 0
+    fi
+    if "$_b" unshare -m true 2>/dev/null; then
+      UNSHARE_CMD="$_b unshare -m"
+      return 0
+    fi
+  done
+  if unshare -m --propagation private true 2>/dev/null; then
+    UNSHARE_CMD="unshare -m --propagation private"; return 0
+  fi
+  if unshare -m true 2>/dev/null; then
+    UNSHARE_CMD="unshare -m"; return 0
+  fi
+  return 1
+}
+
+write_resolv() {
+  [ -d "$ETC_SEED" ] || return 1
+  {
+    for _d in $DNS_SERVERS; do echo "nameserver $_d"; done
+    echo "options timeout:2 attempts:2"
+  } > "$ETC_SEED/resolv.conf" 2>/dev/null || return 1
+  return 0
+}
+
+ensure_etc_seed() {
+  _n=$(ls "$ETC_SEED" 2>/dev/null | wc -l)
+  # v0.6.8: 系统升级后 /system/etc 会变（verity 清单、字体、权限 xml 等），
+  # 旧逻辑只判断"文件在不在/够不够 10 个"，种子会一直停留在首装快照。
+  # 用 build fingerprint 做版本标记，变了就整份重建。
+  _fp_now=$(getprop ro.build.fingerprint 2>/dev/null)
+  _fp_old=$(cat "$RUN/etc_seed.fp" 2>/dev/null)
+  _fp_stale=0
+  if [ -n "$_fp_now" ] && [ "$_fp_now" != "$_fp_old" ]; then
+    [ -d "$ETC_SEED" ] && _fp_stale=1
+  fi
+  # v0.6.9: 服务在跑时绝不能 rm -rf 种子目录 —— 它正被 bind 在 magpie 的
+  # /system/etc 上，删掉源内容等于把里面清空（实测 bind 点立刻变 0 项），
+  # DNS 当场挂。运行时只延后重建，等下次 restart。
+  if [ "$_fp_stale" = "1" ] && pidof magpie >/dev/null 2>&1; then
+    log Warn "系统指纹已变，但服务在运行，推迟到下次重启重建 /etc 种子"
+    _fp_stale=0
+  fi
+  if [ ! -f "$ETC_SEED/hosts" ] || [ ! -d "$ETC_SEED/security/cacerts" ] || [ "$_n" -lt 10 ] || [ "$_fp_stale" = "1" ]; then
+    rm -rf "$ETC_SEED" 2>/dev/null
+    mkdir -p "$ETC_SEED" || return 1
+    cp -a /system/etc/. "$ETC_SEED/" 2>/dev/null
+    _n=$(ls "$ETC_SEED" 2>/dev/null | wc -l)
+    if [ "$_n" -lt 10 ]; then
+      log Warn "复制 /system/etc 失败 (仅 $_n 项), DNS 修复无效"
+      return 1
+    fi
+    log Info "已准备 /etc 种子 ($_n 项)"
+    [ -n "$_fp_now" ] && echo "$_fp_now" > "$RUN/etc_seed.fp" 2>/dev/null
+  fi
+  write_resolv || return 1
+  # 【2026-11-04 关键】etc_seed 在 /data/adb 上，默认 SELinux 上下文是
+  # adb_data_file；bind 到 /system/etc 后全局 App 读 llndk.libraries.txt 会
+  # Permission denied 然后 SIGABRT（微信小程序就崩在这）。打成 system_file
+  # 之后客户端读起来跟真实 /system/etc 一模一样，内容也一致（61 项 + resolv.conf）。
+  chcon -R u:object_r:system_file:s0 "$ETC_SEED" 2>/dev/null
+  log Info "DNS 上游: $DNS_SERVERS"
+  return 0
+}
+
+# 系统 DNS 变了就重写 resolv.conf (watchdog 每 20 秒调一次)。
+# 只改文件, 不重启: Go 按 mtime 重新读, bun 的 c-ares 也是每次解析重读。
+dnsrefresh() {
+  _want="$DNS_SERVERS"
+  _have=$(sed -n 's/^nameserver //p' "$ETC_SEED/resolv.conf" 2>/dev/null | tr '\n' ' ' | sed 's/ *$//')
+  [ -n "$_have" ] && [ "$_want" = "$_have" ] && return 0
+  ensure_etc_seed >/dev/null 2>&1 || return 1
+  log Info "DNS 已更新: $_want"
+  return 0
+}
+
+# ---------- CA 证书 ----------
+# Go 找不到 Android 的证书库, 合并系统证书通过 SSL_CERT_FILE 给它。
+# v0.5 起每次 start 重建 (原来"存在就跳过": 用户后装的 CA、Android 14+
+# 的系统库搬到 APEX 都捡不到), 并多源合并 ——
+#   /apex/com.android.conscrypt/cacerts  Android 14+ 系统根证书实际位置
+#   /data/misc/keychain/cacerts-added    用户自己装的 CA (代理抓包 MITM 常用)
+# 少了这两处, 换台新机就会出现"市场能开、装插件/请求全报证书错误"。
+CA_SRC_DIRS="/apex/com.android.conscrypt/cacerts /system/etc/security/cacerts /data/misc/keychain/cacerts-added"
+
+ensure_ca_bundle() {
+  _tmp="$CA_BUNDLE.tmp"
+  mkdir -p "$(dirname "$CA_BUNDLE")" 2>/dev/null
+  : > "$_tmp" 2>/dev/null || return 1
+  _src=""
+  for _d in $CA_SRC_DIRS; do
+    [ -d "$_d" ] || continue
+    cat "$_d"/*.0 >> "$_tmp" 2>/dev/null && _src="$_src ${_d##*/}"
+  done
+  if [ -s "$_tmp" ]; then
+    mv -f "$_tmp" "$CA_BUNDLE" 2>/dev/null
+    chmod 644 "$CA_BUNDLE" 2>/dev/null
+    # v0.7.4: 目录以前是 777（历史遗留），按最小权限收回 700
+    chmod 700 "$(dirname "$CA_BUNDLE")" 2>/dev/null
+    _n=$(grep -c 'BEGIN CERTIFICATE' "$CA_BUNDLE" 2>/dev/null)
+    log Info "CA 证书包: $_n 个 ($_src )"
+    return 0
+  fi
+  rm -f "$_tmp" 2>/dev/null
+  log Warn "无法生成 CA 证书包, HTTPS 请求可能失败"
+  return 1
+}
+
+# 让终端里能直接敲 magpie
+ensure_cli() {
+  _sd=$(dirname "$0")
+  case "$_sd" in
+    /*) _cli="$_sd/magpie-cli.sh" ;;
+    *)  _cli="$(pwd)/$_sd/magpie-cli.sh" ;;
+  esac
+  [ -f "$_cli" ] || return 0
+  chmod 755 "$_cli" 2>/dev/null
+  for _p in /data/adb/ksu/bin /data/adb/magisk /data/adb/ap/bin; do
+    [ -d "$_p" ] || continue
+    [ "$(readlink "$_p/magpie" 2>/dev/null)" = "$_cli" ] && return 0
+    rm -f "$_p/magpie" 2>/dev/null
+    ln -sf "$_cli" "$_p/magpie" 2>/dev/null && return 0
+  done
+}
+
+# ---------- cgroup / OOM 归位 (2026-11-04) ----------
+# 从管理器 App 的 ksu.exec 触发 restart 时，magpie 会继承 KernelSU 管理器
+# （uid 10410）的 cgroup：memory:/mimd/uid_10410、cpuset:/top-app、v2:/apps/uid_10410/...
+# 结果系统把它当成管理器的进程：关掉管理器、息屏或整组回收时 magpie 一起完蛋，
+# 表现就是「代理总断，只有打开模块才恢复」。开机由 init 启动的实例没有这个问题
+# （cgroup 在顶层），所以每次启动后都把它移回顶层，并把 oom_score_adj 压到最低，
+# 避免内存紧张时被 LMK 顺手杀掉。
+detach_one() {
+  _q=$1
+  [ -n "$_q" ] || return 0
+  for _cg in /dev/memcg/apps /dev/cpuset /dev/cpuctl /dev/blkio /sys/fs/cgroup; do
+    [ -w "$_cg/cgroup.procs" ] && echo "$_q" > "$_cg/cgroup.procs" 2>/dev/null
+  done
+  [ -w "/proc/$_q/oom_score_adj" ] && echo -1000 > "/proc/$_q/oom_score_adj" 2>/dev/null
+  return 0
+}
+
+detach_cgroup() {
+  _p=$1
+  [ -n "$_p" ] || return 0
+  detach_one "$_p"
+  # 子进程（bun 插件宿主等）一起搬，否则父进程在顶层、子进程还挂在 App 组里
+  for _c in /proc/[0-9]*; do
+    [ -r "$_c/status" ] || continue
+    _pp=$(awk '/^PPid:/{print $2}' "$_c/status" 2>/dev/null)
+    [ "$_pp" = "$_p" ] && detach_one "${_c#/proc/}"
+  done
+  return 0
+}
+
+start() {
+  rm -f "$USER_STOPPED" 2>/dev/null
+  # 清理必须放在"已在运行就早退"之前: 覆盖安装后 magpie 往往还活着,
+  # 早退分支一旦先返回, 旧 dnsmasq 就永远清不掉, 只能等下次重启。
+  cleanup_legacy_dnsmasq
+  if pid=$(running); then
+    log Info "已在运行 (PID $pid)"
+    return 0
+  fi
+
+  [ -x "$BIN" ] || { log Error "找不到 $BIN"; return 1; }
+
+  # 必须在进程打开日志 fd 之前归档, 之后 mv 等于白做
+  clean_logs
+  ensure_cli
+  ensure_ca_bundle
+
+  export MAGPIE_ADDR MAGPIE_HOME="$magpie_path/data"
+  # 省电(2026-11-03): 限制 Go 调度器与 ONNX 线程池规模, 压住脱敏推理的瞬时峰值。
+  # 默认 4=大核数量; 想更省电设 2, 想更快设 6~8 (改 magpie.config 的 MAGPIE_GOMAXPROCS)。
+  export GOMAXPROCS="${MAGPIE_GOMAXPROCS:-4}"
+  export OMP_NUM_THREADS="${MAGPIE_GOMAXPROCS:-4}"
+  export ORT_NUM_THREADS="${MAGPIE_GOMAXPROCS:-4}"
+  export HOME="$magpie_path/data" TMPDIR="$RUN"
+  export MAGPIE_WEB_KEY="$WEB_KEY"
+  # Bun 的 TLS 不读 SSL_CERT_FILE 之外的系统库, 三个都给它:
+  #   SSL_CERT_FILE        Go (magpie 自己)
+  #   NODE_USE_SYSTEM_CA   让 Bun 按系统库校验 (Bun 1.4.2 起)
+  #   NODE_EXTRA_CA_CERTS  兜底, 老版本 Bun 也认
+  if [ -s "$CA_BUNDLE" ]; then
+    export SSL_CERT_FILE="$CA_BUNDLE"
+    export NODE_EXTRA_CA_CERTS="$CA_BUNDLE"
+  fi
+  export NODE_USE_SYSTEM_CA=1
+  # 注意: 这里以前 export DNS_LOCAL_HOSTNAMES —— Go 没有这个环境变量
+  # (只有 LOCALDOMAIN / RES_OPTIONS / HOSTALIASES), 一直是空操作。
+  # DNS 真正靠的是上面 ensure_etc_seed 注入的 resolv.conf。
+  # magpie 自带的是 glibc 版 Bun, Android 上跑不起来
+  _bun=$(ls "$magpie_path/data/.cache/magpie/bun"/*/magpie-bun 2>/dev/null | head -1)
+  [ -n "$_bun" ] && export MAGPIE_BUN="$_bun"
+  # Bun 在 Android 上把 /data/local/tmp 写死在源码里当临时目录 (上游 #46775),
+  # 不认 TMPDIR。个别 ROM 没有这个目录, bun add 会直接失败。
+  [ -d /data/local/tmp ] || mkdir -p /data/local/tmp 2>/dev/null
+
+  # 不加 --web 就只有纯 API, 没有网页
+  # DNS 修复: 在私有 mount namespace 里 bind 种子目录到 /system/etc。
+  # unshare -m 不改变 PID, 所以 pidfile / watchdog / stop 全按原逻辑走。
+  #
+  # 【2026-11-04 第二版修复】上一版想在 bind 传播到全局后 umount 掉父 namespace
+  # 的那份，结果连 magpie 自己的 bind 一起摘了（父子共享 mount 对象），
+  # magpie 反而丢了 resolv.conf，DNS 退到 [::1]:53 → 插件市场装不上。
+  # 现在改成从源头解决：etc_seed 在 ensure_etc_seed 里就被 chcon 成 system_file，
+  # 即使 bind 传播到全局，App 读到的 /system/etc 上下文和内容都是对的
+  # （61 项真实文件 + resolv.conf），不需要再 umount，两边都正常。
+  # 旧版本用普通 unshare -m，bind 会传播到全局；启动前先清掉遗留副本
+  umount_etc >/dev/null 2>&1
+  # v0.7.0: 用 setsid 起，让 magpie 进自己的 session/进程组。
+  # 否则它会继承调用者（更新脚本、ksu.exec、管理器）的进程组，
+  # 对方收尾时按进程组清理，会把 magpie 一起带走 —— 表现就是
+  # 「更新完成了但服务没起来」，只能手动重启。
+  SPWN=""
+  command -v setsid >/dev/null 2>&1 && SPWN="setsid"
+
+  if ensure_etc_seed && pick_unshare; then
+    ( cd "$magpie_path/data" && exec $SPWN $UNSHARE_CMD sh -c '
+        if mount --bind "$1" /system/etc 2>/dev/null; then
+          echo "[dns] resolv.conf 已注入 ($(ls /etc | wc -l) 项)"
+        else
+          echo "[dns] WARN: bind /system/etc 失败, DNS 未修复"
+        fi
+        exec "$2" serve --web="$3"
+      ' magpie-dns "$ETC_SEED" "$BIN" "$WEB_HOST" ) >>"$LOG" 2>&1 &
+  else
+    log Warn "DNS 种子不可用, 退回无 namespace 启动"
+    ( cd "$magpie_path/data" && exec $SPWN "$BIN" serve --web="$WEB_HOST" ) >>"$LOG" 2>&1 &
+  fi
+  echo $! > "$PIDFILE"
+  echo "$WEB_URL" > "$RUN/web.url"
+  chmod 600 "$RUN/web.url" 2>/dev/null
+
+  sleep 2
+  if pid=$(running); then
+    detach_cgroup "$pid"
+    log Info "已启动 网关 http://$MAGPIE_ADDR"
+    log Info "      WebUI $WEB_URL (PID $pid)"
+    # 二进制自己报的地址会被 fake-ip 骗, 这里自己算
+    _lan=$(lan_ip)
+    if [ -n "$_lan" ]; then
+      echo "http://$_lan:$WEB_PORT" > "$RUN/lan.url" 2>/dev/null
+      log Info "      局域网 http://$_lan:$WEB_PORT"
+    else
+      rm -f "$RUN/lan.url" 2>/dev/null
+    fi
+  else
+    rm -f "$PIDFILE" 2>/dev/null
+    if grep -q "address already in use" "$LOG" 2>/dev/null; then
+      log Error "启动失败: 端口被占用, 可能上次进程还没退出。详见 $LOG"
+    else
+      log Error "启动失败, 详见 $LOG"
+    fi
+    return 1
+  fi
+}
+
+# ---------- /system/etc bind 的摘除 (2026-11-04 v0.6.7) ----------
+# 服务启动时在私有 mount namespace 里把 etc_seed bind 到 /system/etc，
+# 该挂载会传播到全局（shared:70），所以系统里所有 App 读到的都是这份副本。
+# 关键后果：卸载模块时 uninstall.sh 会 rm -rf /data/adb/magpie，一旦种子
+# 目录被删而 bind 还挂着，/system/etc 会立刻变成空目录 —— 全部 App 读不到
+# 系统配置，表现为各种闪退、进不去页面。
+# 这里只摘「root 字段指向 etc_seed」的那一条，绝不误摘真实挂载。
+etc_bind_root() {
+  awk '$5=="/system/etc"{for(i=1;i<=NF;i++) if($i=="-"){print $4; exit}}' /proc/self/mountinfo 2>/dev/null
+}
+
+is_etc_seed_bound() {
+  case "$(etc_bind_root)" in
+    *etc_seed*) return 0 ;;
+  esac
+  return 1
+}
+
+umount_etc() {
+  is_etc_seed_bound || return 0
+  # 先摘本 ns 的副本，再进 init ns 摘全局那份；busy 时用惰性卸载兜底。
+  umount /system/etc 2>/dev/null || umount -l /system/etc 2>/dev/null
+  umount -l /system/etc 2>/dev/null
+  if command -v nsenter >/dev/null 2>&1; then
+    nsenter -t 1 -m umount /system/etc 2>/dev/null \
+      || nsenter -t 1 -m umount -l /system/etc 2>/dev/null
+  fi
+  if is_etc_seed_bound; then
+    log Warn "umount /system/etc 未成功，保留种子目录（不删数据）"
+    return 1
+  fi
+  log Info "已还原 /system/etc（解除 DNS 种子 bind）"
+  return 0
+}
+
+stop() {
+  # 打标记, 免得 service.sh 的守护又把它拉起来
+  : > "$USER_STOPPED" 2>/dev/null
+  cleanup_legacy_dnsmasq
+  # v0.7.4: 先摘 /system/etc 的 bind，再判断是否在运行。
+  # 旧逻辑"未运行就 return 0"会让 umount_etc 永远跑不到 —— 一旦进程是被
+  # kill -9 干掉的（不是走 stop），残留的全局 bind 就再也清不掉，只能重启。
+  umount_etc
+  pid=$(running) || { log Info "未在运行"; return 0; }
+  log Warn "正在停止 (PID $pid)"
+  kill -15 "$pid" 2>/dev/null
+  i=0
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 20 ]; do
+    sleep 0.1; i=$((i + 1))
+  done
+  kill -9 "$pid" 2>/dev/null
+  rm -f "$PIDFILE"
+  # 进程没了我方 ns 已消失，这里清掉传播到全局的那份 /system/etc
+  umount_etc
+}
+
+sync_status() {
+  [ -f "$(dirname "$0")/status.sh" ] && sh "$(dirname "$0")/status.sh" >/dev/null 2>&1
+}
+
+case "$1" in
+  start)   start; sync_status ;;
+  stop)    stop;  sync_status ;;
+  restart) stop; start; sync_status ;;
+  status)  pid=$(running) && echo "running (PID $pid)" || echo "stopped" ;;
+  dns)     dnsrefresh && echo "DNS: $DNS_SERVERS" ;;
+  umount-etc) umount_etc; is_etc_seed_bound && echo "still-bound" || echo "clean" ;;
+  ca)      ensure_ca_bundle ;;
+  selfcheck) shift; sh "$(dirname "$0")/magpie-selfcheck.sh" "$@" ;;
+  *)       echo "用法: $0 {start|stop|restart|status|dns|ca|selfcheck}"; exit 1 ;;
+esac
