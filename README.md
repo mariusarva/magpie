@@ -13,7 +13,10 @@
 ```
 bin/magpie            magpie 本体（本次打包时的最新版）
 bun/magpie-bun        Android 版 Bun 1.4.2（插件宿主用，glibc 版跑不起来）
-install.sh            安装时把上面两个落到 /data/adb/magpie，载荷保留在模块目录（可恢复）
+META-INF/com/google/android/
+  update-binary       标准安装入口：全量解压 zip → 调 install.sh（Magisk/KSU/APatch 通用）
+install.sh            自解压（暂存目录与模块目录都写）+ 载荷落盘 + 骨架备份
+service.sh            开机自愈：缺 action.sh / scripts / webroot 时从 module-backup 补回
 ```
 
 已有本体 / Bun 的机器升级时不会覆盖，保留你在线更新到的版本。
