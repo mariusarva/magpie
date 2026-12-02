@@ -6,13 +6,26 @@
 # 2) 已有本体 / Bun 时不覆盖（不把用户在线更新到的新版本顶回去）
 # 3) 载荷保留在模块目录（bin/、bun/），模块文件万一丢失可从这里恢复
 # 4) 装完自检关键文件，缺什么写进 install.log
+#
+# 路径解析：KernelSU / Magisk 安装时会注入 $MODPATH；
+# 没有时退回脚本自身所在目录（$0 可能是裸文件名，dirname 才是可靠写法）。
 # ============================================================
 
-MODDIR=${0%/*}
 DATA=/data/adb/magpie
-LOG="$MODDIR/install.log"
 
-[ -f "$MODDIR/disable" ] && exit 0
+if [ -n "$MODPATH" ] && [ -d "$MODPATH" ]; then
+  MODDIR="$MODPATH"
+else
+  MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+fi
+
+# 兜底：还没定位到含 module.prop 的目录，就找脚本自己
+if [ ! -f "$MODDIR/module.prop" ]; then
+  _d=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+  [ -f "$_d/module.prop" ] && MODDIR="$_d"
+fi
+
+LOG="$MODDIR/install.log"
 
 say() {
   echo "$1"
@@ -20,6 +33,10 @@ say() {
 }
 
 rm -f "$LOG" 2>/dev/null
+say "- 模块目录：$MODDIR"
+
+[ -f "$MODDIR/disable" ] && { say "- 模块已禁用，跳过"; exit 0; }
+
 mkdir -p "$DATA/bin" "$DATA/run" "$DATA/scripts" 2>/dev/null
 mkdir -p "$DATA/data/.config/magpie/runtimes/bun/1.4.2" 2>/dev/null
 
