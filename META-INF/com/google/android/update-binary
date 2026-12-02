@@ -1,0 +1,65 @@
+#!/sbin/sh
+# ============================================================
+# Magpie for Android - 标准安装入口（Magisk / KernelSU / APatch 通用）
+#
+# 有本文件时，安装器走"标准模块安装"：把 zip 全量解压到模块目录，
+# 再执行 install.sh 做载荷落盘。没有它时，KernelSU 的新式安装器只会
+# 抽 module.prop / install.sh / uninstall.sh 三个文件出来，剩下全靠
+# install.sh 自己解压 —— 这就是早前"装完只剩三个文件、WebUI 和运行
+# 按钮消失"的来源。
+# ============================================================
+
+umask 022
+
+OUTFD="$2"
+ZIPFILE="$3"
+MODID=magpie
+
+ui_print() {
+  if [ -n "$OUTFD" ]; then
+    echo "ui_print $1" >&"$OUTFD" 2>/dev/null
+    echo "ui_print" >&"$OUTFD" 2>/dev/null
+  fi
+  echo "$1"
+}
+
+# Magisk / APatch 会注入 MODPATH；KSU 没有就用暂存目录
+[ -n "$MODPATH" ] || MODPATH="/data/adb/modules_update/$MODID"
+mkdir -p "$MODPATH" 2>/dev/null
+
+if [ -z "$ZIPFILE" ] || [ ! -f "$ZIPFILE" ]; then
+  ui_print "! 拿不到安装包路径（ZIPFILE=$ZIPFILE）"
+  exit 1
+fi
+
+ui_print "- 解压模块文件到 $MODPATH"
+if ! unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 2>/dev/null; then
+  ui_print "! 解压失败"
+  exit 1
+fi
+
+# 权限：脚本可执行，其余 644
+for f in "$MODPATH"/*.sh "$MODPATH"/scripts/*.sh; do
+  [ -f "$f" ] && chmod 755 "$f" 2>/dev/null
+done
+chmod 644 "$MODPATH/module.prop" "$MODPATH/webroot/index.html" 2>/dev/null
+
+if [ -f "$MODPATH/install.sh" ]; then
+  ui_print "- 执行 install.sh（本体与 Bun 落盘）"
+  MODPATH="$MODPATH" ZIPFILE="$ZIPFILE" sh "$MODPATH/install.sh"
+fi
+
+MISS=0
+for f in module.prop action.sh service.sh webroot/index.html \
+         scripts/magpie.service scripts/magpie-log-clear.sh bin/magpie bun/magpie-bun; do
+  [ -f "$MODPATH/$f" ] || { ui_print "! 缺失：$f"; MISS=$((MISS + 1)); }
+done
+
+if [ "$MISS" -eq 0 ]; then
+  ui_print "- 关键文件齐全（8/8）"
+  ui_print "- Magpie 安装完成"
+else
+  ui_print "! 共缺 $MISS 个文件"
+fi
+
+exit 0
