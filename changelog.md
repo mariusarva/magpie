@@ -17,3 +17,10 @@
 
 - `module.prop` 作者改为「碎屏飞牛」
 - 接入 GitHub 在线更新（`updateJson`）
+## 安装器补齐（同日修订）
+
+- 补回 `META-INF/com/google/android/update-binary` + `updater-script`：标准安装入口会把 zip 全量解压到模块目录
+- `install.sh` 从 `$ZIPFILE` 自解压，并同时写入 `modules_update/<id>` 与 `modules/<id>`（KSU 会用前者覆盖后者）
+- `service.sh` 增加开机自愈：`action.sh` / `scripts/` / `webroot/index.html` 缺失时从 `/data/adb/magpie/module-backup` 补回
+- 修 `service.sh` 的 `MODDIR=${0%/*}` 在裸文件名调用下解析成 `service.sh` 的问题
+- 安装逻辑改动原因：早前用模块目录反向打包，丢了安装器，导致装完只剩 `module.prop` / `uninstall.sh`，运行按钮与 WebUI 按钮消失
