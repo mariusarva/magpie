@@ -4,10 +4,48 @@
 # 等系统启动完成后拉起 magpie
 # ============================================================
 
+# 路径解析：$0 可能是裸文件名（cd 进目录直接 sh service.sh），
+# 这时 ${0%/*} 会返回 "service.sh" 本身，后面所有 cp 都会落到不存在的目录。
 MODDIR=${0%/*}
+case "$MODDIR" in
+  */*) ;;
+  *) MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd) ;;
+esac
+[ -f "$MODDIR/module.prop" ] || MODDIR=/data/adb/modules/magpie
 
 # 模块被禁用则退出
 [ -f "$MODDIR/disable" ] && exit 0
+
+# ---------- 模块骨架自愈 (v1.0) ----------
+# KSU 安装或重启时，会用 /data/adb/modules_update/<id> 整体覆盖模块目录。
+# 只要那份暂存目录不完整，action.sh 和 webroot 就会一起消失 —— 表现就是
+# 「运行」按钮和 WebUI 按钮都没了。安装时把骨架备份到数据目录，
+# 这里每次启动检查一遍，缺什么补什么。
+_bak=/data/adb/magpie/module-backup
+if [ -d "$_bak" ]; then
+  for _f in action.sh service.sh uninstall.sh module.prop install.sh; do
+    if [ ! -f "$MODDIR/$_f" ] && [ -f "$_bak/$_f" ]; then
+      if cp -f "$_bak/$_f" "$MODDIR/$_f" 2>/dev/null; then
+        chmod 755 "$MODDIR/$_f" 2>/dev/null
+        echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 $_f" >> /data/adb/magpie/run/selfheal.log 2>/dev/null
+      fi
+    fi
+  done
+  for _d in scripts webroot; do
+    if [ ! -d "$MODDIR/$_d" ] && [ -d "$_bak/$_d" ]; then
+      if cp -a "$_bak/$_d" "$MODDIR/$_d" 2>/dev/null; then
+        echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 $_d/" >> /data/adb/magpie/run/selfheal.log 2>/dev/null
+      fi
+    fi
+  done
+  if [ ! -f "$MODDIR/webroot/index.html" ] && [ -f "$_bak/webroot/index.html" ]; then
+    mkdir -p "$MODDIR/webroot" 2>/dev/null
+    if cp -f "$_bak/webroot/index.html" "$MODDIR/webroot/index.html" 2>/dev/null; then
+      chmod 644 "$MODDIR/webroot/index.html" 2>/dev/null
+      echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 webroot/index.html" >> /data/adb/magpie/run/selfheal.log 2>/dev/null
+    fi
+  fi
+fi
 
 # ---------- 单实例保护 (v0.7.6) ----------
 # service.sh 会 fork 出三个常驻子 shell（开机启动块 / 日志刷新 / watchdog），
