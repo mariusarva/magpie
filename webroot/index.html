@@ -91,6 +91,15 @@
     padding: 4px 7px; border-radius: 7px;
     background: var(--press); color: var(--muted);
   }
+  .hero-power {
+    flex: 0 0 auto; align-self: center;
+    border: 1px solid var(--line); border-radius: 10px;
+    background: transparent; color: var(--muted);
+    padding: 7px 12px; font-size: 12.5px; font-weight: 600;
+  }
+  .hero-power.busy { opacity: .55; pointer-events: none; }
+  .hero-power.on { color: var(--err); border-color: color-mix(in srgb, var(--err) 45%, transparent); }
+  .hero-power.off { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
   .hero-s {
     margin-top: 3px; font-size: 12.5px; color: var(--muted);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -208,6 +217,8 @@
     transition: opacity .18s, transform .18s; z-index: 99;
   }
   #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  #page-schedule input { color:var(--text); background:var(--card-2); border:1px solid var(--divider); border-radius:10px; padding:8px; font:inherit; color-scheme:dark light; }
+  #page-schedule input[type=checkbox] { width:22px; height:22px; accent-color:var(--accent); }
 </style>
 </head>
 <body>
@@ -230,6 +241,7 @@
         <div class="hero-t"><span id="statusText">检测中</span><span class="chip" id="statusVer">—</span></div>
         <div class="hero-s" id="statusSub">读取状态中…</div>
       </div>
+      <button class="act hero-power" id="btnPower" type="button">停止</button>
     </div>
 
     <div class="label">接入</div>
@@ -332,6 +344,25 @@
     </div>
   </div>
 
+
+  <div class="page" id="page-schedule">
+    <div class="head"><h1 class="title">定时启停</h1></div>
+    <div class="schedule-manual" style="display:flex;align-items:center;justify-content:space-between;padding:12px 6px;flex:0 0 auto">
+      <span>手动启停<span class="rv" id="scheduleManualState" style="display:block">读取状态中…</span></span>
+      <button class="act hero-power" id="btnSchedulePower" type="button">读取中…</button>
+    </div>
+    <div class="card" style="flex:0 0 auto">
+      <div class="row"><div class="rtx"><div class="rt">每天启动</div><div class="rv">按手机本地时间</div></div><input type="checkbox" id="scheduleStartEnabled" aria-label="启用定时启动"></div>
+      <div class="row"><label class="rtx" for="scheduleStartTime">启动时间</label><input type="time" id="scheduleStartTime" value="08:00"></div>
+      <div class="row"><div class="rtx"><div class="rt">每天停止</div><div class="rv">退出网关、插件宿主和后台守护</div></div><input type="checkbox" id="scheduleStopEnabled" aria-label="启用定时停止"></div>
+      <div class="row"><label class="rtx" for="scheduleStopTime">停止时间</label><input type="time" id="scheduleStopTime" value="23:00"></div>
+      <div class="note">默认关闭。保存后生效；手动启停不会取消排期。开启定时后仅保留轻量调度，每分钟校时一次。手机深度休眠时可能延后至唤醒补执行，关机期间无法执行。</div>
+    </div>
+    <div class="gap"></div>
+    <button class="enter" id="btnScheduleSave" type="button">保存设置</button>
+    <div class="note" id="scheduleInfo" aria-live="polite">尚未启用定时</div>
+  </div>
+
 </div>
 
 <nav class="nav">
@@ -343,6 +374,7 @@
       </svg>
     </span>首页
   </button>
+  <button class="nav-i" data-page="page-schedule"><span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg></span>定时</button>
   <button class="nav-i" data-page="page-log">
     <span class="pill">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"
@@ -393,6 +425,7 @@ for (var i = 0; i < navBtns.length; i++) {
     this.classList.add('on');
     fitViewport();
     if (target === 'page-log') loadLog();
+    if (target === 'page-schedule') loadSchedule(true);
   });
 }
 
@@ -439,6 +472,14 @@ function paintHero() {
   var hero = $('hero'), btn = $('btnOpen');
   hero.className = 'hero ' + (running ? 'on' : 'off');
   $('statusText').textContent = running ? '运行中' : '已停止';
+  ['btnPower','btnSchedulePower'].forEach(function(id){
+    var pw=$(id);
+    if(pw && !powerBusy){
+      pw.textContent=running?'停止':'启动';
+      pw.className='act hero-power '+(running?'on':'off');
+    }
+  });
+  $('scheduleManualState').textContent=running?'运行中':'已停止';
   if (running && runUrl) { btn.classList.remove('off'); $('enterSub').textContent = '进入控制台'; }
   else { btn.classList.add('off'); $('enterSub').textContent = '服务未运行'; }
 }
@@ -543,6 +584,81 @@ $('btnLogClear').addEventListener('click', function () {
   toast(done ? '日志已清除' : '只清了显示，管理器不支持直接执行');
 });
 
+/* ---------- 停止 / 启动（省电） ---------- */
+var powerBusy = false;
+
+function setPower(text, busy) {
+  ['btnPower','btnSchedulePower'].forEach(function(id){
+    var pw=$(id); if(!pw)return;
+    pw.textContent=text; pw.disabled=busy;
+    if(busy){ pw.dataset.busy='1';pw.classList.add('busy'); }
+    else { delete pw.dataset.busy;pw.classList.remove('busy'); }
+  });
+  $('scheduleManualState').textContent=busy?text:(running?'运行中':'已停止');
+}
+
+/* 轮询到目标状态再收工：启动要 4 秒左右（CA 证书包 + 插件宿主），
+   固定延时会让按钮提前变回「启动」，看起来像没反应。 */
+function waitPower(wantRunning, done) {
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries++;
+    fetch('status.json?t=' + Date.now())
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var now = !!(d && d.running);
+        if (now === wantRunning) {
+          clearInterval(timer);
+          done(true);
+        } else if (tries > 25) {          /* 25 × 0.8s ≈ 20 秒 */
+          clearInterval(timer);
+          done(false);
+        }
+      })
+      .catch(function () {
+        if (tries > 25) { clearInterval(timer); done(false); }
+      });
+  }, 800);
+}
+
+function onManualPower() {
+  if (powerBusy) return;
+  if (!(window.ksu && typeof window.ksu.exec === 'function')) {
+    toast('此管理器不支持直接执行，请用模块卡片的「执行」');
+    return;
+  }
+  var stopping = running;
+  powerBusy = true;
+  setPower(stopping ? '停止中…' : '启动中…', true);
+  toast(stopping ? '正在停止…' : '正在启动，约 4 秒…');
+
+  // 先交付两帧绘制机会，再调用原生桥，避免同步执行阻塞文字刷新。
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+  try {
+    window.ksu.exec('sh /data/adb/modules/magpie/scripts/magpie-toggle.sh ' + (stopping ? 'stop' : 'start'));
+  } catch (e) {
+    powerBusy = false;
+    setPower(stopping ? '停止' : '启动', false);
+    paintHero();
+    toast('执行失败: ' + e);
+    return;
+  }
+
+  waitPower(!stopping, function (ok) {
+    powerBusy = false;
+    setPower(stopping ? '停止' : '启动', false);
+    loadStatus();
+    if (!ok) toast(stopping ? '停止超时，看看日志页' : '启动超时，看看日志页');
+    else toast(stopping ? '已停止' : '已启动');
+  });
+    });
+  });
+
+}
+$('btnPower').addEventListener('click',onManualPower);
+$('btnSchedulePower').addEventListener('click',onManualPower);
+
 /* ---------- 进入控制台 ---------- */
 $('btnOpen').addEventListener('click', function () {
   if (!running) { toast('服务未运行，先在模块卡片里执行一次'); return; }
@@ -626,6 +742,41 @@ setInterval(function () {
   loadStatus();
   if ($('page-log').classList.contains('active')) loadLog();
 }, 5000);
+/* 模块独立定时：仅把经过格式校验的数字/时间交给 Shell。 */
+var scheduleDirty = false;
+['scheduleStartEnabled','scheduleStopEnabled','scheduleStartTime','scheduleStopTime'].forEach(function(id){
+  $(id).addEventListener('change', function(){ scheduleDirty = true; });
+});
+function loadSchedule(fill) {
+  return fetch('schedule.json?t='+Date.now()).then(function(r){if(!r.ok)throw Error('read');return r.json();}).then(function(d){
+    if (fill && !scheduleDirty) {
+      $('scheduleStartEnabled').checked=!!d.startEnabled; $('scheduleStopEnabled').checked=!!d.stopEnabled;
+      $('scheduleStartTime').value=d.startTime; $('scheduleStopTime').value=d.stopTime;
+    }
+    var text = d.nextEpoch ? ('下一次'+(d.nextAction==='start'?'启动':'停止')+'：'+new Date(d.nextEpoch*1000).toLocaleString()) : '定时已关闭，调度进程已退出';
+    if (d.nextEpoch && !d.running) text += '（调度未运行）';
+    $('scheduleInfo').textContent=text;
+    return d;
+  }).catch(function(){ $('scheduleInfo').textContent='尚未读取到排期；可保存设置初始化。'; });
+}
+$('btnScheduleSave').addEventListener('click', function(){
+  var se=$('scheduleStartEnabled').checked?1:0, te=$('scheduleStopEnabled').checked?1:0;
+  var sh=$('scheduleStartTime').value, th=$('scheduleStopTime').value;
+  if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(sh)||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(th)){toast('请选择有效时间');return;}
+  if(se&&te&&sh===th){toast('启动和停止时间请设为不同时间');return;}
+  if(!(window.ksu&&typeof window.ksu.exec==='function')){toast('请在KernelSU模块WebUI内保存');return;}
+  var b=this;b.disabled=true;b.textContent='保存中…';
+  window.magpieScheduleSaved=function(code,out,err){
+    b.disabled=false;b.textContent='保存设置';
+    if(Number(code)!==0){toast('保存失败，请查看日志');return;}
+    scheduleDirty=false; loadSchedule(true); toast('排期已保存');
+  };
+  try{window.ksu.exec('sh /data/adb/modules/magpie/scripts/magpie-schedule.sh save '+se+' '+sh+' '+te+' '+th,'{}','magpieScheduleSaved');}
+  catch(e){b.disabled=false;b.textContent='保存设置';toast('执行失败：'+e);}
+  setTimeout(function(){ if(b.disabled){b.disabled=false;b.textContent='保存设置';loadSchedule(false);} },5000);
+});
+loadSchedule(true);
+
 </script>
 </body>
 </html>

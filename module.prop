@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v1.0
-versionCode=100
+version=v2.0
+versionCode=200
 author=碎屏飞牛
-description=v1.0 模块 WebUI 全面重做：Material You 单页 + 日志独立 tab、控制台一键免密进入、日志复制/清除、上下沉浸；保留手动更新、日志自动轮转与插件自动兜底。
+description=v2.0 新增模块内每日定时启停、完整停止后台与插件宿主、双页面手动启停及启动中反馈；底栏：首页/定时/日志。
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json

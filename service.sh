@@ -47,6 +47,15 @@ if [ -d "$_bak" ]; then
   fi
 fi
 
+# 调度独立于主服务；手动停止时只保留已启用的定时调度。
+sh "$MODDIR/scripts/magpie-schedule.sh" ensure >/dev/null 2>&1
+
+# 手动停止跨重启保留：不创建守护、日志同步或联网预热任务。
+if [ -f /data/adb/magpie/run/.user_stopped ]; then
+  sh "$MODDIR/scripts/status.sh" >/dev/null 2>&1
+  exit 0
+fi
+
 # ---------- 单实例保护 (v0.7.6) ----------
 # service.sh 会 fork 出三个常驻子 shell（开机启动块 / 日志刷新 / watchdog），
 # 主脚本随即退出。以前没有任何互斥：重复执行一次（手动排障、模块重装后手动跑、
@@ -127,6 +136,15 @@ clean_logs() {
   # --preseed 只改缓存文件、不重启服务, 因为服务这时还没起来。
   # 失败不影响主服务启动。
   sh "$MODDIR/scripts/magpie-npm-heal.sh" --preseed --quiet >/dev/null 2>&1
+
+  # 用户手动停过（WebUI 的「停止」按钮会写 run/.user_stopped），
+  # 开机就别再把它拉起来，否则昨天点过的"停止"重启后白点。
+  if [ -f /data/adb/magpie/run/.user_stopped ]; then
+    echo "$(date +'%Y-%m-%d %H:%M:%S') 用户已手动停止, 开机不拉起" \
+      >> /data/adb/magpie/run/watchdog.log 2>/dev/null
+    sh "$MODDIR/scripts/status.sh" >/dev/null 2>&1
+    exit 0
+  fi
 
   sh "$MODDIR/scripts/magpie.service" start
 
