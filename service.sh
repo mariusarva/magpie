@@ -63,13 +63,20 @@ fi
 # 实测能叠到 3 套 —— 会反复重启 magpie、抢 3425 端口、日志互相覆盖。
 # 这里扫 /proc 判断是否已有实例：三个子 shell 的 cmdline 都含本脚本路径，
 # 只要存在就是已有实例在跑，直接退出。排除自身 PID 避免误判。
+# v2.1: 只认「解释器直接执行本脚本」这一种命令行。
+# 旧逻辑用 *"$MODDIR/service.sh"* 通配，终端里 cat/grep/vi 这个文件、
+# 或任何命令行里带该路径的进程都会被当成已有实例 —— 结果是日志同步循环
+# 永远起不来，webroot/version.txt 停在旧版本（面板"当前版本"不更新）。
 _svc_self="$MODDIR/service.sh"
 for _p in /proc/[0-9]*; do
   _pid=${_p#/proc/}
   [ "$_pid" = "$$" ] && continue
   [ -r "$_p/cmdline" ] || continue
-  case "$(tr '\0' ' ' < "$_p/cmdline" 2>/dev/null)" in
-    *"$_svc_self"*)
+  _cmd=$(tr '\0' ' ' < "$_p/cmdline" 2>/dev/null)
+  # 必须形如 "sh /path/service.sh" 或 "busybox sh /path/service.sh"，
+  # 且脚本路径是第一个参数（后面不能再有别的脚本参数）。
+  case "$_cmd" in
+    "sh $_svc_self "|"sh $_svc_self"|*/busybox" sh $_svc_self "*|"busybox sh $_svc_self "*)
       echo "$(date +'%Y-%m-%d %H:%M:%S') 已有 service.sh 实例在跑 (pid $_pid)，本次退出" \
         >> "/data/adb/magpie/run/watchdog.log" 2>/dev/null
       exit 0
