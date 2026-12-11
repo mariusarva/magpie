@@ -51,10 +51,11 @@ else
 fi
 
 # ---------- 状态文字 ----------
+# 卡片上那个按钮是启停切换，文案要说清"再点会怎样"，避免误以为只是启动。
 if [ "$RUNNING" = "1" ]; then
-  DESC="magpie 运行中 | WebUI: http://127.0.0.1:$WEB_PORT"
+  DESC="运行中 | WebUI http://127.0.0.1:$WEB_PORT | 点 ▶ 停止"
 else
-  DESC="magpie 已停止 | 点 [执行] 启动服务"
+  DESC="已停止 | 点 ▶ 启动"
 fi
 
 if [ "$1" = "-q" ]; then
