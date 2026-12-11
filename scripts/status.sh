@@ -189,6 +189,16 @@ EOF
 chmod 600 "$MODDIR/webroot/status.json.tmp" 2>/dev/null \
   && mv -f "$MODDIR/webroot/status.json.tmp" "$MODDIR/webroot/status.json" 2>/dev/null
 
+# 顺手同步 version.txt：面板顶部徽标和「当前版本」读的是这个文件。
+# 以前只靠 service.sh 的 5 秒循环写，循环没起来就长期停在旧值，
+# 于是出现「顶部 v0.1.6165、实际 0.1.6209」这种自相矛盾。
+# 现在 status.json 与 version.txt 在同一处、同一时刻写，值必然一致。
+if [ -n "$VERSION" ] && [ "$VERSION" != "未知" ]; then
+  printf '%s\n' "$VERSION" > "$MODDIR/webroot/version.txt.tmp" 2>/dev/null \
+    && chmod 644 "$MODDIR/webroot/version.txt.tmp" 2>/dev/null \
+    && mv -f "$MODDIR/webroot/version.txt.tmp" "$MODDIR/webroot/version.txt" 2>/dev/null
+fi
+
 # ---------- 写日志尾 (纯文本, 供面板直接 fetch) ----------
 LOG_SRC="$magpie_path/run/magpie.log"
 LOG_OUT=$MODDIR/webroot/lastlog.txt

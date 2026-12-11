@@ -139,7 +139,7 @@ on_signal() {
   if [ -n "${LAT:-}" ] && [ "$_now" = "$LAT" ]; then
     state false done "已是最新 ${_now}" "${_now:-}" "${LAT:-}"
   else
-    state false error "更新被终止，可重新点立即更新" "${_now:-${CUR:-}}" "${LAT:-}"
+    state false error "更新被终止，可重新点「更新」" "${_now:-${CUR:-}}" "${LAT:-}"
   fi
   rm -rf "$LOCK" 2>/dev/null
   exit 1
@@ -179,7 +179,7 @@ if [ "$WHAT" = "check" ]; then
     state false done "已是最新 ${CUR}" "$CUR" "$LAT"
   else
     log "发现新版本 $CUR -> $LAT"
-    state false ready "发现新版本 ${LAT}，点「立即更新」安装" "$CUR" "$LAT"
+    state false ready "发现新版本 ${LAT}，点「更新」安装" "$CUR" "$LAT"
   fi
   exit 0
 fi
