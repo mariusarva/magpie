@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.1
-versionCode=210
+version=v2.2
+versionCode=220
 author=碎屏飞牛
-description=v2.1 本体更新加镜像测速排序（下载前实测选最快通道，候选 6 个）；修复面板「当前版本」不刷新（单实例误判导致日志同步循环不启动）；更新锁改用退出码判定。
+description=v2.2 模块卡片的[执行]按钮改为点一下停止、再点一下启动；WebUI 用[打开]进入。含 v2.1 的镜像测速排序、版本号刷新修复与更新锁退出码判定。
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json

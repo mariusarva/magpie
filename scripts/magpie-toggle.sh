@@ -11,7 +11,9 @@ workers() {
   for d in /proc/[0-9]*; do
     p=${d#/proc/}
     [ "$p" = "$$" ] && continue
-    cmd=$(tr '\000' ' ' < "$d/cmdline" 2>/dev/null)
+    # 进程可能在枚举后退出，读不到就跳过（别把错误写到终端）
+    cmd=$(tr '\000' ' ' < "$d/cmdline" 2>/dev/null) || continue
+    [ -n "$cmd" ] || continue
     case " $cmd " in
       *" $MODDIR/service.sh "*|*" $MODDIR/scripts/magpie-bin-update.sh "*|*" $MODDIR/scripts/magpie-plugin-autoupdate.sh "*) echo "$p" ;;
     esac
@@ -29,7 +31,7 @@ stop_tree() {
 
 plugin_pids() {
   for d in /proc/[0-9]*; do
-    ex=$(readlink "$d/exe" 2>/dev/null)
+    ex=$(readlink "$d/exe" 2>/dev/null) || continue
     case "$ex" in
       "$MP"/*/magpie-bun|"$MP"/*/magpie-bun\ \(deleted\)) echo "${d#/proc/}" ;;
     esac
