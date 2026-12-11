@@ -154,24 +154,22 @@ log "手动更新开始 (mode=$WHAT, 当前 ${CUR:-?})"
 # ---------- 1. 查版本 ----------
 state true check "正在检查本体版本…" "$CUR" ""
 _out=$(sh "$SELFDIR/magpie-bin-update.sh" --check 2>&1)
-log "检查输出: $_out"
+_rc=$?
+log "检查输出(rc=$_rc): $_out"
 LAT=$(echo "$_out" | sed -n 's/.*上游: *\([0-9][0-9.]*\).*/\1/p' | head -1)
 [ -n "$LAT" ] || LAT=""
 CUR=$(cur_ver)
 
 if [ -z "$LAT" ]; then
-  # v0.7.9: 区分「锁被占用」与「真的连不上」。以前一律报网络，误导排障方向。
-  _tailbin=$(tail -n 3 "$RUN/bin-update.log" 2>/dev/null | tr '\n' ' ')
-  case "$_tailbin" in
-    *"另一个更新进程在跑"*)
-      log "取不到上游版本：更新锁被占用（$_tailbin）"
-      state false error "更新锁被占用，稍后重试或删除 run/bin-update.lock.d" "$CUR" ""
-      ;;
-    *)
-      log "取不到上游版本（api.github.com 与镜像都不通）"
-      state false error "取不到上游版本，检查网络后重试" "$CUR" ""
-      ;;
-  esac
+  # 用退出码判断：3 = 锁被占用，其它 = 真的取不到版本。
+  # 旧逻辑翻日志尾巴，会把上一次残留的"另一个更新进程在跑"读成本次原因。
+  if [ "$_rc" = "3" ]; then
+    log "取不到上游版本：更新锁被占用（rc=3）"
+    state false error "另一个更新正在进行，稍后再试" "$CUR" ""
+  else
+    log "取不到上游版本（rc=$_rc，api.github.com 与镜像都不通）"
+    state false error "取不到上游版本，检查网络后重试" "$CUR" ""
+  fi
   exit 1
 fi
 

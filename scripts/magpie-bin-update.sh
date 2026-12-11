@@ -59,7 +59,10 @@ EVERY=${MAGPIE_BIN_CHECK_EVERY:-${MAGPIE_BIN_UPDATE_EVERY:-1800}}
 WIFI_ONLY=${MAGPIE_BIN_WIFI_ONLY:-1}
 KEEP=${MAGPIE_BIN_KEEP:-2}
 VERFILE="$RUN/bin-version"
-MIRRORS=${MAGPIE_GH_MIRRORS:-"gh-proxy.com ghfast.top"}
+# 候选镜像：下载前实测速度，快的排前面；都不通才直连。
+# 同一镜像不同时段能差 4 倍（实测 gh-proxy 0.86MB/s ↔ 0.20MB/s），
+# 所以不能固定顺序，每次挑当时最快的。
+MIRRORS=${MAGPIE_GH_MIRRORS:-"ghfast.top gh-proxy.com ghproxy.net gh-proxy.net ghproxy.cc gh.llkk.cc"}
 RELEASE_API="https://api.github.com/repos/yetone/magpie-releases/releases/latest"
 
 log() {
@@ -204,6 +207,33 @@ asset_size() { # $1=version $2=asset_name
   return 1
 }
 
+# 下载前给每个镜像探 1MB，按速度排序；失败/太慢的排最后。
+# 结果缓存在 run/bin-mirror-rank，30 分钟内复用，避免每次检查都测速。
+rank_mirrors() {
+  _cache="$RUN/bin-mirror-rank"
+  _now=$(date +%s)
+  if [ -f "$_cache" ]; then
+    _ts=$(sed -n '1s/^#//p' "$_cache" 2>/dev/null)
+    case "$_ts" in ''|*[!0-9]*) _ts=0 ;; esac
+    if [ $((_now - _ts)) -lt 1800 ]; then
+      sed -n '2,$p' "$_cache" | tr '\n' ' '
+      return 0
+    fi
+  fi
+  _probe="https://github.com/yetone/magpie-releases/releases/download/v${1:-0}/$(asset_name 2>/dev/null)"
+  _out=""
+  for _m in $MIRRORS; do
+    _sp=$(/system/bin/curl -sS -o /dev/null --connect-timeout 5 -m 12 -r 0-1048575 \
+      -w '%{speed_download}' "https://$_m/https://$_probe" 2>/dev/null | tail -1)
+    case "$_sp" in ''|*[!0-9.]*) _sp=0 ;; esac
+    _out="$_out$_sp $_m\n"
+  done
+  # 按速度倒序，0 的落到底部（仍保留，全部失败时当兜底）
+  _sorted=$(printf "%b" "$_out" | sort -rn -k1,1 | awk '{printf "%s ", $2}')
+  { echo "#$_now"; printf '%s\n' "$_sorted" | tr ' ' '\n' | sed '/^$/d'; } > "$_cache" 2>/dev/null
+  echo "$_sorted"
+}
+
 download() { # $1=version $2=dest
   _asset=$(asset_name)
   [ -n "$_asset" ] || { log "不支持的架构 $(uname -m), 跳过"; return 1; }
@@ -216,7 +246,10 @@ download() { # $1=version $2=dest
     log "取不到权威字节数，退回 ELF + 体积兜底"
   fi
 
-  for src in $MIRRORS ""; do
+  _ordered=$(rank_mirrors "$1")
+  [ -n "$_ordered" ] || _ordered=$MIRRORS
+  log "镜像顺序: $_ordered"
+  for src in $_ordered ""; do
     if [ -n "$src" ]; then
       _u="https://$src/https://$_url"; _label="via $src"
     else
@@ -448,7 +481,8 @@ loop() {
 }
 
 run_once() {
-  acquire || { log "另一个更新进程在跑, 跳过"; return 1; }
+  # 3 = 锁被占用（独立退出码，面板据此区分"忙"与"网络不通"）
+  acquire || { log "另一个更新进程在跑, 跳过"; return 3; }
   _do_update "$@"
   _rc=$?
   release

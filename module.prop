@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.0
-versionCode=200
+version=v2.1
+versionCode=210
 author=碎屏飞牛
-description=v2.0 新增模块内每日定时启停、完整停止后台与插件宿主、双页面手动启停及启动中反馈；底栏：首页/定时/日志。
+description=v2.1 本体更新加镜像测速排序（下载前实测选最快通道，候选扩到 6 个）；更新锁改为退出码判定，不再误报「锁被占用」。
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json
