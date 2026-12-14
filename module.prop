@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.3
-versionCode=230
+version=v2.5
+versionCode=250
+description=v2.5 修面板「运行时间」不动：service.sh 的 5 秒循环每 15 秒刷新 status.json（uptime 快照只在启停时写，面板重读同一份文件会一直显示旧值）；保留 v2.4 的 Bun 选型验证（glibc 版不再被误用，插件装不上已修）与 fix-magpie-bun.sh。
 author=碎屏飞牛
-description=v2.3 修复版本号不一致（status.json 与 version.txt 同处写入，顶部徽标与「当前版本」不再停在旧值）；[执行]按钮点一下停止、再点一下启动；含镜像测速排序与更新锁退出码判定。
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json
