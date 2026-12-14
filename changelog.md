@@ -1,3 +1,17 @@
+# v2.5
+
+- 修「面板运行时间不动」。`status.json` 里的 `uptime` 是生成时的快照，而 `service.sh` 的 5 秒循环只同步日志与版本号、从不重跑 `status.sh`，面板每 5 秒重读同一份文件 → 时长永远停在网关启动那一刻（实测一直显示「12 秒」，实际已跑 1 小时）。
+- `service.sh` 循环改为每 3 轮（15 秒）刷新一次 `status.sh`，兼顾显示与闪存；`status.sh` 本身的算法（`/proc/<pid>/stat` + `/proc/uptime`）是对的，未改。
+- 注意：刷新只能由这条唯一循环驱动，多个进程各跑 `status.sh` 会抢同名 `status.json.tmp`，导致面板间歇 404。
+
+# v2.4
+
+- 修「插件装不上」。报错长这样：`bun add …: this system can't start the Bun magpie downloaded (bun-linux-aarch64, …/runtimes/bun/1.4.2/magpie-bun), though it is there: the build doesn't match this system's C library (glibc or musl)` / `fork/exec …/magpie-bun: no such file or directory`。
+- 根因：magpie 追新版时会下官方 **glibc** 构建，Android 只有 bionic，`execve` 找不到 `/lib/ld-linux-aarch64.so.1` 就回 ENOENT；启动脚本又只按「文件存在」挑，挑中坏的那份就 export 了 `MAGPIE_BUN`，插件全部装不上。
+- `scripts/magpie.service` 的 Bun 选型改为**试跑验证**：按 `MAGPIE_BUN` → `data/.config/magpie/runtimes/bun/*` → 模块自带 `bun/magpie-bun` → `.cache/magpie/bun/*` 顺序，每份都跑 `--version`，只有真出版本号的才用；选定后落位到 `.cache/magpie/bun/<ver>/magpie-bun`，缓存里那份坏的当场顶掉。
+- `scripts/magpie-selfcheck.sh` 同一套逻辑，自检不再把「存在但跑不起来」的 Bun 判成可用。
+- 新增 `fix-magpie-bun.sh`：已装旧模块的用户不用重装，`su -c sh fix-magpie-bun.sh` 就能挑出可用 Bun、落位、挪走 glibc 坏缓存、重启并打印 `MAGPIE_BUN` 验证结果。
+
 # v2.3
 
 - 修复版本号显示不一致：`version.txt` 原来只由 service.sh 的 5 秒循环写，循环没起来就长期停在旧值（出现顶部 v0.1.6165、实际 0.1.6209）。现在 `status.json` 与 `version.txt` 在 status.sh 同一处、同一时刻写入，两者必然一致。
