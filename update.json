@@ -2,5 +2,6 @@
   "version": "v2.6.2",
   "versionCode": 262,
   "zipUrl": "https://github.com/mariusarva/magpie/releases/download/v2.6.2/magpie-v2.6.2.zip",
-  "changelog": "https://raw.githubusercontent.com/mariusarva/magpie/main/changelog.md"
+  "changelog": "https://raw.githubusercontent.com/mariusarva/magpie/main/changelog.md",
+  "zipSize": 92311715
 }
