@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.6.1
-versionCode=261
-description=v2.6.1 包内 Bun 换成 1.4.5（Android/bionic），全新安装即带 1.4.5；install.sh 不再保留旧 Bun。保留 v2.6 的路径自适应：脚本按自身位置推导模块目录，数据目录跟随模块目录，WebUI 走 module_dir.txt。
+version=v2.6.2
+versionCode=262
+description=v2.6.2 修「升级后 Bun 仍是 1.4.2」：选 Bun 改为按版本号取最大（runtimes 里旧版不再压过包内 1.4.5），install.sh 落位 runtimes 并在服务运行时重启。保留 v2.6.1 的包内 Bun 1.4.5 与 v2.6 的路径自适应。
 author=碎屏飞牛
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json
