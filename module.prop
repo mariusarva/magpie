@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.6
-versionCode=260
-description=v2.6 路径不再写死：所有脚本从自身位置推导模块目录（装到任意文件夹都能跑），WebUI 经 webroot/module_dir.txt 拿实际模块路径；数据目录留空即跟随模块目录。更新保留已有配置/本体/Bun。
+version=v2.6.1
+versionCode=261
+description=v2.6.1 包内 Bun 换成 1.4.5（Android/bionic），全新安装即带 1.4.5；install.sh 不再保留旧 Bun。保留 v2.6 的路径自适应：脚本按自身位置推导模块目录，数据目录跟随模块目录，WebUI 走 module_dir.txt。
 author=碎屏飞牛
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json
