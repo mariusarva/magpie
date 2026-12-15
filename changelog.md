@@ -1,3 +1,9 @@
+# v2.6.2
+
+- 修「升级到 v2.6.1 后 Bun 仍是 1.4.2」。根因：`scripts/magpie.service` 选 Bun 用的是「按顺序取第一个能跑出版本号的」，而顺序里 `data/.config/magpie/runtimes/bun/*` 排在包内 `bun/` **前面**；旧机器 `runtimes/1.4.2` 残留时，glob 字典序 `1.4.2` < `1.4.5`，服务永远拿 1.4.2，包里带的 1.4.5 根本没机会被选到。
+- 选型改为遍历全部候选、按版本号取最大（自带 `_ver_gt` 逐段比较，不依赖 `sort -V`）；`MAGPIE_BUN` 显式指定时仍优先。沙盒实测两种现场都选 1.4.5：runtimes 同时有 1.4.2/1.4.5；runtimes 只有 1.4.2、包内 1.4.5。
+- `install.sh` 解压后把包内 Bun 落位到 `data/.config/magpie/runtimes/bun/<版本>/magpie-bun`，并在网关正在运行时重启一次（不然旧进程继续拿着旧的 `MAGPIE_BUN`，看起来还是 1.4.2）。
+
 # v2.6.1
 
 - 包内 Bun 从 1.4.2 换成 **1.4.5 的 Android(bionic) 构建**（`bun-linux-aarch64-android`，`--version` 实测 `1.4.5`，sha256 `1a0f8ebf…95864e`），全新安装即带 1.4.5，不再需要手动放 `runtimes/`。
