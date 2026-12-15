@@ -1,3 +1,9 @@
+# v2.6.1
+
+- 包内 Bun 从 1.4.2 换成 **1.4.5 的 Android(bionic) 构建**（`bun-linux-aarch64-android`，`--version` 实测 `1.4.5`，sha256 `1a0f8ebf…95864e`），全新安装即带 1.4.5，不再需要手动放 `runtimes/`。
+- `install.sh` 不再保留旧 `bun/magpie-bun`：否则升级安装会被旧的 1.4.2 顶回去，等于没换。`scripts/magpie.config` 与已在线更新过的 `bin/magpie` 仍照旧保留。
+- 服务选型顺序不变：`MAGPIE_BUN` → `data/.config/magpie/runtimes/bun/*` → 包内 `bun/magpie-bun` → `.cache`；已自行下载过更高版本的机器继续优先用自己那份。
+
 # v2.6
 
 - 模块路径自适应：不再写死 `/data/adb/fta-magpie`、`/data/adb/modules/magpie`。所有脚本（service.sh / action.sh / uninstall.sh / scripts/*）用 `dirname $0` 推导模块目录，装到任意文件夹都能跑。
