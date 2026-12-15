@@ -1,3 +1,10 @@
+# v2.6
+
+- 模块路径自适应：不再写死 `/data/adb/fta-magpie`、`/data/adb/modules/magpie`。所有脚本（service.sh / action.sh / uninstall.sh / scripts/*）用 `dirname $0` 推导模块目录，装到任意文件夹都能跑。
+- 数据目录默认跟随模块目录：`scripts/magpie.config` 的 `magpie_path` 留空即等于模块所在目录（旧的显式路径仍被尊重，只要那个目录存在）。
+- WebUI 按钮（启停 / 清日志 / 更新 / 定时保存）不再拼写死的脚本绝对路径：service.sh 与 install.sh 会把实际模块目录写进 `webroot/module_dir.txt`，页面读取它；拿不到时再按 `module.prop` 的 `id=magpie` 现场搜常见落点。
+- `install.sh` 重写：自动判断是「在真实模块目录里运行」（Fta 在线安装 / 手动解压，就地解压）还是「KSU 临时抽取目录」（解压到 modules_update/magpie 与 modules/magpie）；解压前备份已有 `magpie.config`、`bin/magpie`、`bun/magpie-bun`，解压后还原，不丢配置、不把已在线更新过的本体降级。
+
 # v2.5
 
 - 修「面板运行时间不动」。`status.json` 里的 `uptime` 是生成时的快照，而 `service.sh` 的 5 秒循环只同步日志与版本号、从不重跑 `status.sh`，面板每 5 秒重读同一份文件 → 时长永远停在网关启动那一刻（实测一直显示「12 秒」，实际已跑 1 小时）。
