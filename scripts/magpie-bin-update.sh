@@ -16,9 +16,9 @@
 #   magpie-bin-update.sh --check    只报版本，不下载
 #
 # 安全开关:
-#   touch /data/adb/magpie/.no-bin-autoupdate   彻底关掉自动更新本体
+#   touch /data/adb/fta-magpie/.no-bin-autoupdate   彻底关掉自动更新本体
 #
-# 可调项（/data/adb/magpie/scripts/magpie.config）:
+# 可调项（/data/adb/fta-magpie/scripts/magpie.config）:
 #   MAGPIE_BIN_UPDATE=1                 0 关闭
 #   MAGPIE_BIN_CHECK_EVERY=1800         检查间隔秒数，默认 30 分钟
 #   MAGPIE_BIN_WIFI_ONLY=1              只在 Wi-Fi 下下载，默认开（0 = 移动网络也下）
@@ -34,18 +34,19 @@ export PATH="/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"
 
 SELFDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 MODDIR=$(dirname "$SELFDIR")
+if [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
 
-# v0.6.8: 先加载模块内默认值，再由 /data 用户配置覆盖。
-# 旧逻辑只读 /data/adb/magpie/scripts/magpie.config，那份是首装时
-# 的副本，新版本加的配置项（MAGPIE_GH_MIRRORS / MAGPIE_BIN_WIFI_ONLY）
-# 永远不会生效。
-[ -f /data/adb/modules/magpie/scripts/magpie.config ] && . /data/adb/modules/magpie/scripts/magpie.config 2>/dev/null
-CONF=/data/adb/magpie/scripts/magpie.config
-[ -f "$CONF" ] || CONF="$MODDIR/scripts/magpie.config"
+CONF="$MODDIR/scripts/magpie.config"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
 
-DATA=${magpie_path:-/data/adb/magpie}
+# 数据目录: 配置显式指定且存在就用它，否则跟随模块目录
+DATA=${magpie_path:-$MODDIR}
+[ -d "$DATA" ] || DATA=$MODDIR
 BIN="$DATA/bin/magpie"
 RUN="$DATA/run"
 LOG="$RUN/bin-update.log"
@@ -100,6 +101,20 @@ write_version() {
   [ -n "$_v" ] || return 0
   [ -d "$RUN" ] || mkdir -p "$RUN" 2>/dev/null
   printf '%s\n' "$_v" > "$VERFILE" 2>/dev/null
+}
+
+# 面板更新区块读 webroot/update.json 显示「已是最新 X」；本脚本原先完全不碰它，
+# 于是 CLI/App 触发更新后面板仍显示安装包自带的老版本号。
+write_state() { # $1=版本(空则读二进制) $2=stage(默认 done)
+  _st="$MODDIR/webroot/update.json"
+  [ -d "$MODDIR/webroot" ] || return 0
+  _sv=${1:-$(ver_of "$BIN")}
+  [ -n "$_sv" ] || return 0
+  _now=$(date +%s)
+  printf '{"running":false,"stage":"%s","msg":"已是最新 %s","current":"%s","latest":"%s","ts":%s,"hb":%s}\n' \
+    "${2:-done}" "$_sv" "$_sv" "$_sv" "$_now" "$_now" > "$_st" 2>/dev/null
+  chmod 644 "$_st" 2>/dev/null
+  return 0
 }
 
 # ---------- 备份清理 ----------
@@ -259,6 +274,7 @@ download() { # $1=version $2=dest
     _try=0
     while [ "$_try" -lt 3 ]; do
       _try=$((_try + 1))
+      touch "$LOCKDIR" 2>/dev/null
       _before=$(stat -c %s "$2" 2>/dev/null || echo 0)
       /system/bin/curl -fL -C - --connect-timeout 10 -m 240 \
         --speed-time 30 --speed-limit 4096 -o "$2" "$_u" 2>/dev/null || true
@@ -445,7 +461,7 @@ _do_update() {
     for _c in $(pidof magpie 2>/dev/null); do
       [ -r "/proc/$_c/cmdline" ] || continue
       case "$(tr '\0' ' ' < "/proc/$_c/cmdline" 2>/dev/null)" in
-        *magpie*) _p=$_c; break ;;
+        *-magpie*) _p=$_c; break ;;
       esac
     done
     if [ -n "$_p" ]; then
@@ -486,6 +502,7 @@ run_once() {
   _do_update "$@"
   _rc=$?
   release
+  [ "$_rc" = "0" ] && write_state "" done
   return $_rc
 }
 

@@ -7,23 +7,27 @@
 #       sh status.sh -q    只打印状态文字
 # ============================================================
 
-# v0.6.8: 先加载模块内默认值，再由 /data 用户配置覆盖。
-# 旧逻辑只读 /data/adb/magpie/scripts/magpie.config，那份是首装时
-# 的副本，新版本加的配置项（MAGPIE_GH_MIRRORS / MAGPIE_BIN_WIFI_ONLY）
-# 永远不会生效。
-[ -f /data/adb/modules/magpie/scripts/magpie.config ] && . /data/adb/modules/magpie/scripts/magpie.config 2>/dev/null
-CONF=/data/adb/magpie/scripts/magpie.config
-[ -f "$CONF" ] || CONF="$(dirname "$0")/magpie.config"
-
-# 模块目录: 从脚本自身位置推导, 不写死 (这样放到别处也能跑)
+# 模块目录: 从脚本自身位置推导（scripts/ 的上一级），装到任意文件夹都能跑
 MODDIR=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
-[ -n "$MODDIR" ] || MODDIR=/data/adb/modules/magpie
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+
+# 配置: 模块内 scripts/magpie.config
+CONF="$MODDIR/scripts/magpie.config"
 
 # 兜底默认值
 MAGPIE_ADDR="0.0.0.0:3425"
-magpie_path=/data/adb/magpie
+magpie_path=""
 
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
+
+# 数据目录: 配置显式指定且目录存在就用它，否则跟随模块目录
+if [ -z "${magpie_path:-}" ] || [ ! -d "$magpie_path" ]; then
+  magpie_path="$MODDIR"
+fi
 
 PORT=${MAGPIE_ADDR##*:}
 [ -n "$PORT" ] || PORT=3425
@@ -41,7 +45,7 @@ PID=""
 for _p in $(pidof magpie 2>/dev/null); do
   [ -r "/proc/$_p/cmdline" ] || continue
   case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
-    *magpie*) PID=$_p; break ;;
+    *-magpie*) PID=$_p; break ;;
   esac
 done
 if [ -n "$PID" ]; then

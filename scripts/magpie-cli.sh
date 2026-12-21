@@ -8,8 +8,19 @@
 # 用法: magpie [参数...]   与官方 magpie 完全一致
 # ============================================================
 
-MAGPIE_DATA=/data/adb/magpie/data
-REAL_BIN=/data/adb/magpie/bin/magpie
+MODDIR=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+CONF="$MODDIR/scripts/magpie.config"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF" 2>/dev/null
+MP=${magpie_path:-$MODDIR}
+[ -d "$MP" ] || MP=$MODDIR
+MAGPIE_DATA="$MP/data"
+REAL_BIN="$MP/bin/magpie"
 
 # 数据目录 (首次使用时自动建好)
 mkdir -p "$MAGPIE_DATA" 2>/dev/null
@@ -48,7 +59,7 @@ export NODE_USE_SYSTEM_CA=1
 # 注意: 以前这里 export 的 DNS_LOCAL_HOSTNAMES 并不存在, Go 没有这个变量,
 # 一直是空操作。真正管用的办法和服务一样: 在私有 mount namespace 里
 # 把带 resolv.conf 的种子目录 bind 到 /system/etc 上。
-ETC_SEED=/data/adb/magpie/run/etc_seed
+ETC_SEED="$MP/run/etc_seed"
 if [ -f "$ETC_SEED/resolv.conf" ] && command -v unshare >/dev/null 2>&1; then
   exec unshare -m sh -c 'mount --bind "$1" /system/etc 2>/dev/null; shift; exec "$@"' \
     magpie-dns "$ETC_SEED" "$REAL_BIN" "$@"

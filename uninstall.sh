@@ -4,8 +4,16 @@
 # 停止服务; 数据目录按用户选择保留或删除
 # ============================================================
 
-MODDIR=${0%/*}
-DATA=/data/adb/magpie
+MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+# 数据目录默认就是模块目录；配置文件里显式指定了别的目录才用它
+DATA="$MODDIR"
+[ -f "$MODDIR/scripts/magpie.config" ] && . "$MODDIR/scripts/magpie.config" 2>/dev/null
+[ -n "${magpie_path:-}" ] && [ -d "$magpie_path" ] && DATA="$magpie_path"
 
 # 停服务 (服务脚本在模块目录, 卸载时仍存在)
 [ -f "$MODDIR/scripts/magpie.service" ] && \
@@ -67,8 +75,12 @@ if still_bound; then
   echo "- 警告: /system/etc 仍 bind 在本模块种子上，已跳过删除 $DATA"
   echo "  重启一次后 /system/etc 会自动还原，届时可手动删除 $DATA"
 else
-  if [ -d "$DATA" ]; then
+  if [ "$DATA" != "$MODDIR" ] && [ -d "$DATA" ]; then
     rm -rf "$DATA"
     echo "- 已清理 $DATA"
+  elif [ "$DATA" = "$MODDIR" ]; then
+    # 数据与模块同目录：清数据子目录，模块目录本身交给管理器/安装器回收
+    rm -rf "$MODDIR/data" "$MODDIR/run" "$MODDIR/backup" "$MODDIR/bin" "$MODDIR/bun" 2>/dev/null
+    echo "- 已清理模块内数据 ($MODDIR)"
   fi
 fi

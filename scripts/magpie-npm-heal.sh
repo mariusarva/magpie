@@ -32,18 +32,19 @@
 # 退出码: 0 正常 / 1 修完仍不健康
 # ============================================================
 
-SELF_DIR=$(dirname "$0")
-# v0.6.8: 先加载模块内默认值，再由 /data 用户配置覆盖。
-# 旧逻辑只读 /data/adb/magpie/scripts/magpie.config，那份是首装时
-# 的副本，新版本加的配置项（MAGPIE_GH_MIRRORS / MAGPIE_BIN_WIFI_ONLY）
-# 永远不会生效。
-[ -f /data/adb/modules/magpie/scripts/magpie.config ] && . /data/adb/modules/magpie/scripts/magpie.config 2>/dev/null
-CONF=/data/adb/magpie/scripts/magpie.config
-[ -f "$CONF" ] || CONF="$SELF_DIR/magpie.config"
+SELF_DIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+MODDIR=$(dirname "$SELF_DIR")
+if [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+CONF="$MODDIR/scripts/magpie.config"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
 
-MP=${magpie_path:-/data/adb/magpie}
+MP=${magpie_path:-$MODDIR}
+[ -d "$MP" ] || MP=$MODDIR
 CACHE="$MP/data/.cache/magpie/plugin-npm.json"
 SEED="$SELF_DIR/npm-cache-seed.json"
 KEYFILE="$MP/data/web.key"
@@ -106,7 +107,7 @@ _mp=""
 for _pp in $(pidof magpie 2>/dev/null); do
   [ -r "/proc/$_pp/cmdline" ] || continue
   case "$(tr '\0' ' ' < "/proc/$_pp/cmdline" 2>/dev/null)" in
-    *magpie*) _mp=$_pp; break ;;
+    *-magpie*) _mp=$_pp; break ;;
   esac
 done
 [ -n "$_mp" ] || { say "magpie 未运行，跳过"; exit 0; }

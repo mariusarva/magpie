@@ -4,7 +4,7 @@
 #
 # 为什么需要它:
 #   magpie 内置的插件自动升级（设置页 updateEvery，默认 6h）在部分机器上会
-#   静默失效 —— 现象是 /data/adb/magpie/data/.config/magpie/plugin-updates.json
+#   静默失效 —— 现象是 /data/adb/fta-magpie/data/.config/magpie/plugin-updates.json
 #   里的 checked 一直在刷新、plugins/package.json 与 bun.lock 的 mtime 也在变，
 #   但插件版本不涨；magpie.log 里既没有 "updated the plugin ..." 也没有报错。
 #   实测同一时刻用 CLI 跑 `magpie plugin update` 是秒级成功的，所以这里用 CLI
@@ -14,7 +14,7 @@
 #   magpie-plugin-autoupdate.sh loop    常驻（service.sh 开机拉起）
 #   magpie-plugin-autoupdate.sh once    立即跑一次（手动排障用）
 #
-# 可调项（写进 /data/adb/magpie/scripts/magpie.config）:
+# 可调项（写进 /data/adb/fta-magpie/scripts/magpie.config）:
 #   MAGPIE_PLUGIN_UPDATE_EVERY=10800   间隔秒数，默认 3 小时
 #   MAGPIE_PLUGIN_UPDATE_DELAY=180     开机后首次延迟秒数
 # ============================================================
@@ -23,18 +23,19 @@ export PATH="/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"
 
 SELFDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 MODDIR=$(dirname "$SELFDIR")
+if [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
 
-# v0.6.8: 先加载模块内默认值，再由 /data 用户配置覆盖。
-# 旧逻辑只读 /data/adb/magpie/scripts/magpie.config，那份是首装时
-# 的副本，新版本加的配置项（MAGPIE_GH_MIRRORS / MAGPIE_BIN_WIFI_ONLY）
-# 永远不会生效。
-[ -f /data/adb/modules/magpie/scripts/magpie.config ] && . /data/adb/modules/magpie/scripts/magpie.config 2>/dev/null
-CONF=/data/adb/magpie/scripts/magpie.config
-[ -f "$CONF" ] || CONF="$MODDIR/scripts/magpie.config"
+CONF="$MODDIR/scripts/magpie.config"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
 
-DATA=${magpie_path:-/data/adb/magpie}
+# 数据目录: 配置显式指定且存在就用它，否则跟随模块目录
+DATA=${magpie_path:-$MODDIR}
+[ -d "$DATA" ] || DATA=$MODDIR
 RUN="$DATA/run"
 LOG="$RUN/plugin-autoupdate.log"
 MAXLOG=1048576
@@ -158,7 +159,7 @@ _do_update() {
   for _pp in $(pidof magpie 2>/dev/null); do
     [ -r "/proc/$_pp/cmdline" ] || continue
     case "$(tr '\0' ' ' < "/proc/$_pp/cmdline" 2>/dev/null)" in
-      *magpie*) _mp=$_pp; break ;;
+      *-magpie*) _mp=$_pp; break ;;
     esac
   done
   if [ -z "$_mp" ]; then

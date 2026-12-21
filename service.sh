@@ -5,13 +5,19 @@
 # ============================================================
 
 # 路径解析：$0 可能是裸文件名（cd 进目录直接 sh service.sh），
-# 这时 ${0%/*} 会返回 "service.sh" 本身，后面所有 cp 都会落到不存在的目录。
-MODDIR=${0%/*}
-case "$MODDIR" in
-  */*) ;;
-  *) MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd) ;;
-esac
-[ -f "$MODDIR/module.prop" ] || MODDIR=/data/adb/modules/magpie
+# 用 dirname 兜底；再从脚本自身位置推导模块目录，装到任意文件夹都能跑。
+MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+[ -n "$MODDIR" ] || exit 0
+
+# 把当前模块路径写给 WebUI（页面按钮要拼脚本绝对路径，不能写死安装位置）
+mkdir -p "$MODDIR/webroot" 2>/dev/null
+printf '%s\n' "$MODDIR" > "$MODDIR/webroot/module_dir.txt" 2>/dev/null \
+  && chmod 644 "$MODDIR/webroot/module_dir.txt" 2>/dev/null
 
 # 模块被禁用则退出
 [ -f "$MODDIR/disable" ] && exit 0
@@ -21,20 +27,20 @@ esac
 # 只要那份暂存目录不完整，action.sh 和 webroot 就会一起消失 —— 表现就是
 # 「运行」按钮和 WebUI 按钮都没了。安装时把骨架备份到数据目录，
 # 这里每次启动检查一遍，缺什么补什么。
-_bak=/data/adb/magpie/module-backup
+_bak="$MODDIR/module-backup"
 if [ -d "$_bak" ]; then
   for _f in action.sh service.sh uninstall.sh module.prop install.sh; do
     if [ ! -f "$MODDIR/$_f" ] && [ -f "$_bak/$_f" ]; then
       if cp -f "$_bak/$_f" "$MODDIR/$_f" 2>/dev/null; then
         chmod 755 "$MODDIR/$_f" 2>/dev/null
-        echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 $_f" >> /data/adb/magpie/run/selfheal.log 2>/dev/null
+        echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 $_f" >> "$MODDIR/run/selfheal.log" 2>/dev/null
       fi
     fi
   done
   for _d in scripts webroot; do
     if [ ! -d "$MODDIR/$_d" ] && [ -d "$_bak/$_d" ]; then
       if cp -a "$_bak/$_d" "$MODDIR/$_d" 2>/dev/null; then
-        echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 $_d/" >> /data/adb/magpie/run/selfheal.log 2>/dev/null
+        echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 $_d/" >> "$MODDIR/run/selfheal.log" 2>/dev/null
       fi
     fi
   done
@@ -42,16 +48,16 @@ if [ -d "$_bak" ]; then
     mkdir -p "$MODDIR/webroot" 2>/dev/null
     if cp -f "$_bak/webroot/index.html" "$MODDIR/webroot/index.html" 2>/dev/null; then
       chmod 644 "$MODDIR/webroot/index.html" 2>/dev/null
-      echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 webroot/index.html" >> /data/adb/magpie/run/selfheal.log 2>/dev/null
+      echo "$(date +'%Y-%m-%d %H:%M:%S') 自愈: 补回 webroot/index.html" >> "$MODDIR/run/selfheal.log" 2>/dev/null
     fi
   fi
 fi
 
 # 调度独立于主服务；手动停止时只保留已启用的定时调度。
-sh "$MODDIR/scripts/magpie-schedule.sh" ensure >/dev/null 2>&1
+# 定时启停已由 Fta 移除：sh "$MODDIR/scripts/magpie-schedule.sh" ensure >/dev/null 2>&1
 
 # 手动停止跨重启保留：不创建守护、日志同步或联网预热任务。
-if [ -f /data/adb/magpie/run/.user_stopped ]; then
+if [ -f "$MODDIR/run/.user_stopped" ]; then
   sh "$MODDIR/scripts/status.sh" >/dev/null 2>&1
   exit 0
 fi
@@ -78,7 +84,7 @@ for _p in /proc/[0-9]*; do
   case "$_cmd" in
     "sh $_svc_self "|"sh $_svc_self"|*/busybox" sh $_svc_self "*|"busybox sh $_svc_self "*)
       echo "$(date +'%Y-%m-%d %H:%M:%S') 已有 service.sh 实例在跑 (pid $_pid)，本次退出" \
-        >> "/data/adb/magpie/run/watchdog.log" 2>/dev/null
+        >> "$MODDIR/run/watchdog.log" 2>/dev/null
       exit 0
       ;;
   esac
@@ -115,13 +121,12 @@ rotate_log() {
 
 # 清理所有日志
 clean_logs() {
-  # 运行目录: 优先读用户配置, 否则用默认位置
+  # 运行目录: 默认就是模块目录；配置里显式指定且存在才覆盖
   _conf="$MODDIR/scripts/magpie.config"
-  [ -f /data/adb/magpie/scripts/magpie.config ] && _conf=/data/adb/magpie/scripts/magpie.config
-  _mp=/data/adb/magpie
+  _mp="$MODDIR"
   # shellcheck disable=SC1090
   [ -f "$_conf" ] && . "$_conf" 2>/dev/null
-  [ -n "$magpie_path" ] && _mp="$magpie_path"
+  [ -n "${magpie_path:-}" ] && [ -d "$magpie_path" ] && _mp="$magpie_path"
 
   rotate_log "$_mp/run/magpie.log"
 }
@@ -146,9 +151,9 @@ clean_logs() {
 
   # 用户手动停过（WebUI 的「停止」按钮会写 run/.user_stopped），
   # 开机就别再把它拉起来，否则昨天点过的"停止"重启后白点。
-  if [ -f /data/adb/magpie/run/.user_stopped ]; then
+  if [ -f "$MODDIR/run/.user_stopped" ]; then
     echo "$(date +'%Y-%m-%d %H:%M:%S') 用户已手动停止, 开机不拉起" \
-      >> /data/adb/magpie/run/watchdog.log 2>/dev/null
+      >> "$MODDIR/run/watchdog.log" 2>/dev/null
     sh "$MODDIR/scripts/status.sh" >/dev/null 2>&1
     exit 0
   fi
@@ -167,12 +172,12 @@ clean_logs() {
 # v0.4 只有 status.sh 在服务启停时写一次 lastlog.txt, 所以面板「日志」页
 # 永远是启动那一刻的快照 —— 之后装插件报的错根本不会出现在里面。
 (
-  LOG_SRC="/data/adb/magpie/run/magpie.log"
+  LOG_SRC="$MODDIR/run/magpie.log"
   DST="$MODDIR/webroot/lastlog.txt"
   NEW="$DST.new"
   # 2026-11-04 修: 这两个变量以前从未定义, 导致 webroot/version.txt 永远不生成,
   # 面板「当前版本」一直显示 —。
-  VER_SRC="/data/adb/magpie/run/bin-version"
+  VER_SRC="$MODDIR/run/bin-version"
   VER_DST="$MODDIR/webroot/version.txt"
   while :; do
     if [ -f "$LOG_SRC" ]; then
@@ -190,6 +195,12 @@ clean_logs() {
         && chmod 644 "$VER_DST.tmp" 2>/dev/null \
         && mv -f "$VER_DST.tmp" "$VER_DST" 2>/dev/null
     fi
+    # 2026-12-14: status.json 里的 uptime 是生成时的快照，面板每 5 秒重读同一份文件，
+    # 不重跑 status.sh 就会一直显示「12 秒」。每 3 轮（15 秒）刷新一次，兼顾显示与闪存。
+    _st_tick=$(( ${_st_tick:-0} + 1 ))
+    if [ $((_st_tick % 3)) -eq 0 ]; then
+      sh "$MODDIR/scripts/status.sh" >/dev/null 2>&1
+    fi
     sleep 5
   done
 ) &
@@ -199,12 +210,12 @@ clean_logs() {
 # 都可能直接 kill 掉它, 而 service.sh 只在开机时跑一次, 不会自动恢复。
 # 这里常驻一个看门狗, 发现进程没了就重新拉起。
 (
-  WATCH_LOG="/data/adb/magpie/run/watchdog.log"
+  WATCH_LOG="$MODDIR/run/watchdog.log"
   # 省电(2026-11-03): 启动宽限门闩。magpie.service start 之前会先跑
   # npm-heal --preseed(联网几十秒), 这段时间 pidof 查不到 magpie, 20s 一轮的
   # 旧逻辑会反复抢跑, 拉起多个实例互抢 3425 端口并互相打崩, 形成重启风暴
   # (watchdog.log 两天 35 次 "检测到 magpie 未运行")。每次拉起后 180s 内不再重试。
-  GATE="/data/adb/magpie/run/.watch_gate"
+  GATE="$MODDIR/run/.watch_gate"
 
   wlog() { echo "$(date +'%Y-%m-%d %H:%M:%S') $1" >> "$WATCH_LOG" 2>/dev/null; }
 
@@ -216,14 +227,14 @@ clean_logs() {
     [ -d "$MODDIR" ] || exit 0
 
     # 用户主动停过服务 (status 里没有进程但存在 stop 标记) 就不要强行拉起
-    if [ ! -f "/data/adb/magpie/run/.user_stopped" ]; then
+    if [ ! -f "$MODDIR/run/.user_stopped" ]; then
       if ! pidof magpie >/dev/null 2>&1; then
         _now=$(date +%s)
         _gate=$(cat "$GATE" 2>/dev/null)
         # v0.7.0: 刚做过本体更新（.just_updated）时不走 180s 长宽限，
         # 否则更新脚本收尾时把 magpie 连带杀掉，这里会白等 3 分钟。
         _gate_limit=180
-        _ju="/data/adb/magpie/run/.just_updated"
+        _ju="$MODDIR/run/.just_updated"
         if [ -f "$_ju" ]; then
           _jt=$(cat "$_ju" 2>/dev/null)
           case "$_jt" in
@@ -262,7 +273,7 @@ clean_logs() {
     # inode 写，新文件永远不涨 —— 等于把日志切断丢掉了。
     # 正确做法是 copytruncate：先把末 1MB 复制到 .1，再原地截断同一个 inode，
     # 进程 fd 不受影响，后续写入继续落在原文件。
-    _ml="/data/adb/magpie/run/magpie.log"
+    _ml="$MODDIR/run/magpie.log"
     if [ -f "$_ml" ]; then
       _ms=$(stat -c %s "$_ml" 2>/dev/null)
       if [ -n "$_ms" ] && [ "$_ms" -gt 5242880 ] 2>/dev/null; then
@@ -288,7 +299,7 @@ clean_logs() {
 #    package.json 与 bun.lock 的 mtime 也在变，但版本不涨，日志里既没有
 #    "updated the plugin ..." 也没有报错。这里用 CLI 定时补一次，
 #    实测幂等、已是最新时 1 秒内结束。
-#    日志: /data/adb/magpie/run/plugin-autoupdate.log
+#    日志: $MODDIR/run/plugin-autoupdate.log
 # ------------------------------------------------------------
 # (后台自动更新已禁用 2026-11-04, 改用手动按钮) ( sh "$MODDIR/scripts/magpie-plugin-autoupdate.sh" loop ) &
 
@@ -298,8 +309,8 @@ clean_logs() {
 #    所以 magpie 自带的更新从来没成功过。这里改走 GitHub 镜像下载同一份
 #    release 资产，校验（ELF + 体积 + 实际跑 --version）通过才原子替换，
 #    替换后服务 60 秒内没起来会自动回滚旧二进制。
-#    关掉: touch /data/adb/magpie/.no-bin-autoupdate
-#    日志: /data/adb/magpie/run/bin-update.log
+#    关掉: touch $MODDIR/.no-bin-autoupdate
+#    日志: $MODDIR/run/bin-update.log
 # ------------------------------------------------------------
 # (后台自动更新已禁用 2026-11-04, 改用手动按钮) ( sh "$MODDIR/scripts/magpie-bin-update.sh" loop ) &
 

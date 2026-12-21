@@ -3,14 +3,23 @@
 
 export PATH="/data/adb/magisk:/data/adb/ksu/bin:/data/adb/ap/bin:$PATH"
 
-# v0.6.8: 先加载模块内默认值，再由 /data 用户配置覆盖。
-# 旧逻辑只读 /data/adb/magpie/scripts/magpie.config，那份是首装时
-# 的副本，新版本加的配置项（MAGPIE_GH_MIRRORS / MAGPIE_BIN_WIFI_ONLY）
-# 永远不会生效。
-[ -f /data/adb/modules/magpie/scripts/magpie.config ] && . /data/adb/modules/magpie/scripts/magpie.config 2>/dev/null
-CONF=/data/adb/magpie/scripts/magpie.config
-[ -f "$CONF" ] || CONF="$(dirname "$0")/magpie.config"
-. "$CONF"
+# 模块目录: 从脚本自身位置推导（scripts/ 的上一级），装到任意文件夹都能跑
+MODDIR=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+
+# 配置: 模块内 scripts/magpie.config
+CONF="$MODDIR/scripts/magpie.config"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF" 2>/dev/null
+
+# 数据目录: 配置显式指定且存在就用它，否则跟随模块目录
+if [ -z "${magpie_path:-}" ] || [ ! -d "$magpie_path" ]; then
+  magpie_path="$MODDIR"
+fi
 
 BIN="$magpie_path/bin/magpie"
 RUN="$magpie_path/run"
@@ -123,7 +132,7 @@ magpie_pid() {
   for _p in $(pidof magpie 2>/dev/null); do
     [ -r "/proc/$_p/cmdline" ] || continue
     case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
-      *magpie*) echo "$_p"; return 0 ;;
+      *-magpie*) echo "$_p"; return 0 ;;
     esac
   done
   return 1
@@ -138,7 +147,7 @@ running() {
       *)
         if [ -r "/proc/$pid/cmdline" ]; then
           case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" in
-            *magpie*) echo "$pid"; return 0 ;;
+            *-magpie*) echo "$pid"; return 0 ;;
           esac
         fi
         ;;
@@ -435,9 +444,60 @@ start() {
   # 注意: 这里以前 export DNS_LOCAL_HOSTNAMES —— Go 没有这个环境变量
   # (只有 LOCALDOMAIN / RES_OPTIONS / HOSTALIASES), 一直是空操作。
   # DNS 真正靠的是上面 ensure_etc_seed 注入的 resolv.conf。
-  # magpie 自带的是 glibc 版 Bun, Android 上跑不起来
-  _bun=$(ls "$magpie_path/data/.cache/magpie/bun"/*/magpie-bun 2>/dev/null | head -1)
-  [ -n "$_bun" ] && export MAGPIE_BUN="$_bun"
+  # magpie 自带的是 glibc 版 Bun, Android 上跑不起来。
+  # v2.4: 只按「文件存在」挑不够 —— glibc 版同样存在, execve 却回 ENOENT
+  # ("this system can't start the Bun magpie downloaded"), 插件就装不上。
+  # 现在按顺序试跑, 只接受 `--version` 真出版本号的那一份, 并落位到 magpie
+  # 自查找用的 .cache/magpie/bun/<ver>/magpie-bun, 顺手顶掉缓存里的坏副本。
+  # v2.6.2 修：只取「第一个能跑的」会让升级白费 —— runtimes 里残留旧版
+  # （如 1.4.2）字典序排在包内新版前面，服务就一直用旧的。
+  # 现在遍历全部候选、按版本号取最大；MAGPIE_BUN 显式指定时仍优先。
+  _ver_gt() {
+    _i=1
+    while [ "$_i" -le 3 ]; do
+      _x=$(echo "$1" | cut -d. -f"$_i"); _y=$(echo "$2" | cut -d. -f"$_i")
+      [ -n "$_x" ] || _x=0; [ -n "$_y" ] || _y=0
+      [ "$_x" -gt "$_y" ] 2>/dev/null && return 0
+      [ "$_x" -lt "$_y" ] 2>/dev/null && return 1
+      _i=$((_i + 1))
+    done
+    return 1
+  }
+  _bun=""; _best=""
+  for _cand in "${MAGPIE_BUN:-}" \
+               "$magpie_path/data/.config/magpie/runtimes/bun"/*/magpie-bun \
+               "$magpie_path/bun/magpie-bun" \
+               "$magpie_path/data/.cache/magpie/bun"/*/magpie-bun; do
+    [ -n "$_cand" ] || continue
+    [ -f "$_cand" ] && [ -x "$_cand" ] || continue
+    _ver=$("$_cand" --version 2>/dev/null | head -1 | tr -d ' \r')
+    case "$_ver" in
+      [0-9]*.[0-9]*.[0-9]*) ;;
+      *) continue ;;
+    esac
+    _ver=${_ver%%+*}
+    if [ -z "$_best" ] || _ver_gt "$_ver" "$_best"; then
+      _bun="$_cand"; _best="$_ver"
+    fi
+    [ "$_cand" = "${MAGPIE_BUN:-}" ] && break
+  done
+  if [ -n "$_bun" ]; then
+    _cache="$magpie_path/data/.cache/magpie/bun/$_best"
+    mkdir -p "$_cache" 2>/dev/null
+    _cv=""
+    [ -x "$_cache/magpie-bun" ] && _cv=$("$_cache/magpie-bun" --version 2>/dev/null | head -1 | tr -d ' \r')
+    _cvv=${_cv%%+*}
+    if [ -n "$_cvv" ] && [ "$_cvv" = "$_best" ]; then
+      _bun="$_cache/magpie-bun"
+    else
+      ln -sfn "$_bun" "$_cache/magpie-bun" 2>/dev/null ||
+        cp -f "$_bun" "$_cache/magpie-bun" 2>/dev/null
+      _cv=$("$_cache/magpie-bun" --version 2>/dev/null | head -1 | tr -d ' \r')
+      _cvv=${_cv%%+*}
+      [ -n "$_cvv" ] && [ "$_cvv" = "$_best" ] && _bun="$_cache/magpie-bun"
+    fi
+    export MAGPIE_BUN="$_bun"
+  fi
   # Bun 在 Android 上把 /data/local/tmp 写死在源码里当临时目录 (上游 #46775),
   # 不认 TMPDIR。个别 ROM 没有这个目录, bun add 会直接失败。
   [ -d /data/local/tmp ] || mkdir -p /data/local/tmp 2>/dev/null
@@ -505,7 +565,7 @@ start() {
 # ---------- /system/etc bind 的摘除 (2026-11-04 v0.6.7) ----------
 # 服务启动时在私有 mount namespace 里把 etc_seed bind 到 /system/etc，
 # 该挂载会传播到全局（shared:70），所以系统里所有 App 读到的都是这份副本。
-# 关键后果：卸载模块时 uninstall.sh 会 rm -rf /data/adb/magpie，一旦种子
+# 关键后果：卸载模块时 uninstall.sh 会 rm -rf /data/adb/fta-magpie，一旦种子
 # 目录被删而 bind 还挂着，/system/etc 会立刻变成空目录 —— 全部 App 读不到
 # 系统配置，表现为各种闪退、进不去页面。
 # 这里只摘「root 字段指向 etc_seed」的那一条，绝不误摘真实挂载。

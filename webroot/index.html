@@ -392,6 +392,35 @@
 <script>
 /* 首页 + 日志两页，底部导航切换；数据来自同目录 status.json / version.txt / update.json。 */
 
+/* ---------- 模块目录：安装位置可变，脚本绝对路径不能写死 ----------
+   service.sh / install.sh 会把实际模块目录写进同目录 module_dir.txt；
+   万一还没拿到，就在常见落点里按 module.prop 的 id=magpie 现场找。 */
+var __mdp = '';
+fetch('module_dir.txt?t=' + Date.now())
+  .then(function (r) { return r.ok ? r.text() : ''; })
+  .then(function (t) { __mdp = (t || '').trim(); })
+  .catch(function () {});
+
+function runModuleScript(relPath, args, cbName, envPrefix) {
+  if (!(window.ksu && typeof window.ksu.exec === 'function')) return false;
+  var tail = args ? (' ' + args) : '';
+  var env = envPrefix ? (envPrefix + ' ') : '';
+  var cmd;
+  if (__mdp) {
+    cmd = env + 'sh "' + __mdp + '/' + relPath + '"' + tail;
+  } else {
+    cmd = 'D=""; for f in /data/adb/modules/*/module.prop /data/adb/*/module.prop /data/adb/*/*/module.prop ' +
+          '/data/local/tmp/*/module.prop /data/local/tmp/*/*/module.prop; do ' +
+          '[ -f "$f" ] && grep -q "^id=magpie$" "$f" && D="${f%/module.prop}"; done; ' +
+          '[ -n "$D" ] && ' + env + 'sh "$D/' + relPath + '"' + tail;
+  }
+  try {
+    if (cbName) window.ksu.exec(cmd, '{}', cbName);
+    else window.ksu.exec(cmd);
+    return true;
+  } catch (e) { return false; }
+}
+
 function $(id) { return document.getElementById(id); }
 
 /* WebView 里 100dvh 不一定算得出真实高度，这里直接量 window.innerHeight 写进 --vh。 */
@@ -574,10 +603,7 @@ $('btnLogCopy').addEventListener('click', function () {
 $('btnLogClear').addEventListener('click', function () {
   var done = false;
   if (window.ksu && typeof window.ksu.exec === 'function') {
-    try {
-      window.ksu.exec('sh /data/adb/modules/magpie/scripts/magpie-log-clear.sh');
-      done = true;
-    } catch (e) { done = false; }
+    done = runModuleScript('scripts/magpie-log-clear.sh');
   }
   logPausedUntil = Date.now() + 8000;
   $('log').textContent = '（已清除）';
@@ -635,13 +661,11 @@ function onManualPower() {
   // 先交付两帧绘制机会，再调用原生桥，避免同步执行阻塞文字刷新。
   requestAnimationFrame(function () {
     requestAnimationFrame(function () {
-  try {
-    window.ksu.exec('sh /data/adb/modules/magpie/scripts/magpie-toggle.sh ' + (stopping ? 'stop' : 'start'));
-  } catch (e) {
+  if (!runModuleScript('scripts/magpie-toggle.sh', stopping ? 'stop' : 'start')) {
     powerBusy = false;
     setPower(stopping ? '停止' : '启动', false);
     paintHero();
-    toast('执行失败: ' + e);
+    toast('执行失败: 管理器不支持直接执行');
     return;
   }
 
@@ -712,10 +736,8 @@ function runUpdate(mode) {
     toast('此管理器不支持直接执行，请用模块卡片的「执行」后重试');
     return;
   }
-  try {
-    window.ksu.exec('MAGPIE_DETACH=1 sh /data/adb/modules/magpie/scripts/magpie-update-now.sh ' + mode);
-  } catch (e) {
-    toast('执行失败: ' + e);
+  if (!runModuleScript('scripts/magpie-update-now.sh', mode, '', 'MAGPIE_DETACH=1')) {
+    toast('执行失败');
     return;
   }
   toast(mode === 'check' ? '正在检查…' : '已开始更新…');
@@ -771,8 +793,9 @@ $('btnScheduleSave').addEventListener('click', function(){
     if(Number(code)!==0){toast('保存失败，请查看日志');return;}
     scheduleDirty=false; loadSchedule(true); toast('排期已保存');
   };
-  try{window.ksu.exec('sh /data/adb/modules/magpie/scripts/magpie-schedule.sh save '+se+' '+sh+' '+te+' '+th,'{}','magpieScheduleSaved');}
-  catch(e){b.disabled=false;b.textContent='保存设置';toast('执行失败：'+e);}
+  if(!runModuleScript('scripts/magpie-schedule.sh','save '+se+' '+sh+' '+te+' '+th,'magpieScheduleSaved')){
+    b.disabled=false;b.textContent='保存设置';toast('执行失败：管理器不支持');
+  }
   setTimeout(function(){ if(b.disabled){b.disabled=false;b.textContent='保存设置';loadSchedule(false);} },5000);
 });
 loadSchedule(true);

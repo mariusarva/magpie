@@ -1,7 +1,18 @@
 #!/system/bin/sh
 # 模块内每天启停：按设备本地时间；深度休眠时恢复运行后补执行最近一次事件。
-MOD=/data/adb/modules/magpie
-DATA=/data/adb/magpie
+# 模块目录从脚本自身位置推导（scripts/ 的上一级），装到任意文件夹都能跑
+MOD=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+if [ -z "$MOD" ] || [ ! -f "$MOD/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MOD=$_d; break; }
+  done
+fi
+# 数据目录默认就是模块目录；配置里显式指定了别的目录才用它
+DATA="$MOD"
+if [ -f "$MOD/scripts/magpie.config" ]; then
+  . "$MOD/scripts/magpie.config" 2>/dev/null
+  [ -n "${magpie_path:-}" ] && [ -d "$magpie_path" ] && DATA="$magpie_path"
+fi
 CONF=$DATA/scripts/schedule.conf
 PID=$DATA/run/schedule.pid
 LOCK=$DATA/run/schedule.lock

@@ -13,15 +13,24 @@
 #   bin     只处理本体
 #   plugin  只处理插件
 #
-# 日志: /data/adb/magpie/run/update-now.log
-# 状态: /data/adb/modules/magpie/webroot/update.json（面板轮询）
+# 日志: /data/adb/fta-magpie/run/update-now.log
+# 状态: /data/adb/fta-magpie/webroot/update.json（面板轮询）
 # ============================================================
 
 export PATH="/data/adb/ksu/bin:/data/adb/ap/bin:/data/adb/magisk:$PATH"
 
 SELFDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
 MODDIR=$(dirname "$SELFDIR")
-DATA=/data/adb/magpie
+if [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+CONF="$MODDIR/scripts/magpie.config"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF" 2>/dev/null
+DATA=${magpie_path:-$MODDIR}
+[ -d "$DATA" ] || DATA=$MODDIR
 RUN="$DATA/run"
 LOG="$RUN/update-now.log"
 STATE="$MODDIR/webroot/update.json"

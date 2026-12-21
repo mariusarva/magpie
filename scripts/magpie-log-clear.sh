@@ -5,9 +5,19 @@
 
 export PATH="/data/adb/ksu/bin:/data/adb/magisk:/system/bin:$PATH"
 
-MP=${magpie_path:-/data/adb/magpie}
+MODDIR=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+CONF="$MODDIR/scripts/magpie.config"
+# shellcheck disable=SC1090
+[ -f "$CONF" ] && . "$CONF" 2>/dev/null
+MP=${magpie_path:-$MODDIR}
+[ -d "$MP" ] || MP=$MODDIR
 LOG="$MP/run/magpie.log"
-TAIL="/data/adb/modules/magpie/webroot/lastlog.txt"
+TAIL="$MODDIR/webroot/lastlog.txt"
 
 # magpie 进程用追加方式写 magpie.log；截断后偏移会留在原处，
 # 所以先备份当前大小，截断后由下一次写入自然接上（与 service.sh 的 copytruncate 一致）。

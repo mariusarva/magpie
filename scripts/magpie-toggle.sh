@@ -1,7 +1,14 @@
 #!/system/bin/sh
 # 手动停止退出后台循环；启动再恢复。只匹配本模块的精确脚本/可执行路径。
-MP=/data/adb/magpie
-MODDIR=/data/adb/modules/magpie
+# 模块目录从脚本自身位置推导（scripts/ 的上一级），
+# 安装到任意文件夹都能工作；找不到才回退到常见落点。
+MODDIR=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+MP="$MODDIR"
 SVC="$MODDIR/scripts/magpie.service"
 ST="$MP/run/.user_stopped"
 

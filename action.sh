@@ -7,12 +7,13 @@
 # WebUI 仍用模块卡片的 [打开] 按钮进入。
 # ============================================================
 
-MODDIR=${0%/*}
-case "$MODDIR" in
-  */*) ;;
-  *) MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd) ;;
-esac
-[ -f "$MODDIR/module.prop" ] || MODDIR=/data/adb/modules/magpie
+MODDIR=$(cd "$(dirname "$0")" 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+[ -n "$MODDIR" ] || exit 1
 
 TOGGLE="$MODDIR/scripts/magpie-toggle.sh"
 

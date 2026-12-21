@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.6.2
-versionCode=262
-description=v2.6.2 修「升级后 Bun 仍是 1.4.2」：选 Bun 改为按版本号取最大（runtimes 里旧版不再压过包内 1.4.5），install.sh 落位 runtimes 并在服务运行时重启。保留 v2.6.1 的包内 Bun 1.4.5 与 v2.6 的路径自适应。
+version=v2.6.3
+versionCode=263
+description=v2.6.3 包内 Bun 升级到 1.5.0（bun-linux-aarch64-android 官方构建，sha256 412c5e4f…dedc5）；沿用 v2.6.2 的按版本号取最大 Bun、runtimes 落位与服务运行时重启。
 author=碎屏飞牛
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json

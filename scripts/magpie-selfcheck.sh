@@ -17,17 +17,19 @@
 # 退出码: 0 全绿 / 1 有问题
 # ============================================================
 
-# v0.6.8: 先加载模块内默认值，再由 /data 用户配置覆盖。
-# 旧逻辑只读 /data/adb/magpie/scripts/magpie.config，那份是首装时
-# 的副本，新版本加的配置项（MAGPIE_GH_MIRRORS / MAGPIE_BIN_WIFI_ONLY）
-# 永远不会生效。
-[ -f /data/adb/modules/magpie/scripts/magpie.config ] && . /data/adb/modules/magpie/scripts/magpie.config 2>/dev/null
-CONF=/data/adb/magpie/scripts/magpie.config
-[ -f "$CONF" ] || CONF="$(dirname "$0")/magpie.config"
+# 模块目录: 从脚本自身位置推导（scripts/ 的上一级），装到任意文件夹都能跑
+MODDIR=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
+if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
+  for _d in /data/adb/modules/magpie /data/adb/fta-magpie /data/local/tmp/fta-magpie; do
+    [ -f "$_d/module.prop" ] && { MODDIR=$_d; break; }
+  done
+fi
+CONF="$MODDIR/scripts/magpie.config"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
 
-MP=${magpie_path:-/data/adb/magpie}
+MP=${magpie_path:-$MODDIR}
+[ -d "$MP" ] || MP=$MODDIR
 RUN="$MP/run"
 OUT="$RUN/selfcheck.txt"
 LOG="$RUN/magpie.log"
@@ -76,9 +78,22 @@ _to() {
 BAD=0
 
 # ---------- 环境 (与 magpie serve 收到的一致) ----------
-_bun=$(ls "$MP/data/.cache/magpie/bun"/*/magpie-bun 2>/dev/null | head -1)
+# v2.4: 与 magpie.service 同一套顺序, 只接受能真跑起来的 Android 版 Bun
+# (glibc 版文件同样存在, execve 却回 ENOENT —— 光看文件在不在会误判)
+_bun=""
+for _cand in "${MAGPIE_BUN:-}" \
+             "$MP/data/.config/magpie/runtimes/bun"/*/magpie-bun \
+             "$MP/bun/magpie-bun" \
+             "$MP/data/.cache/magpie/bun"/*/magpie-bun; do
+  [ -n "$_cand" ] || continue
+  [ -f "$_cand" ] && [ -x "$_cand" ] || continue
+  _v=$("$_cand" --version 2>/dev/null | head -1 | tr -d ' \r')
+  case "$_v" in
+    [0-9]*.[0-9]*.[0-9]*) _bun="$_cand"; break ;;
+  esac
+done
 export HOME="$MP/data" MAGPIE_HOME="$MP/data" TMPDIR="$RUN"
-export BUN_INSTALL_CACHE_DIR="$MP/data/.cache/magpie/bun/install-cache"
+case "$_bun" in */.config/magpie/runtimes/bun/*) BUNROOT=$(dirname "$(dirname "$_bun")") ;; *) BUNROOT="$MP/data/.cache/magpie/bun" ;; esac; export BUN_INSTALL_CACHE_DIR="$BUNROOT/install-cache"
 CA="$MP/data/certs/ca-bundle.crt"
 if [ -s "$CA" ]; then
   export SSL_CERT_FILE="$CA" NODE_EXTRA_CA_CERTS="$CA"
