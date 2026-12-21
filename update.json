@@ -2,7 +2,7 @@
   "version": "v2.6.3",
   "versionCode": 263,
   "bun": "1.5.0",
-  "zipUrl": "https://github.com/mariusarva/magpie/releases/download/v2.6.3/magpie-v2.6.3.zip",
+  "zipUrl": "https://cnb.cool/fta-fork/magpie/-/releases/download/v2.6.3/magpie-v2.6.3.zip",
   "changelog": "https://raw.githubusercontent.com/mariusarva/magpie/main/changelog.md",
   "zipSize": 119505713
 }
