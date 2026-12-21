@@ -18,7 +18,11 @@ CONF="$MODDIR/scripts/magpie.config"
 
 # 数据目录: 配置显式指定且存在就用它，否则跟随模块目录
 if [ -z "${magpie_path:-}" ] || [ ! -d "$magpie_path" ]; then
-  magpie_path="$MODDIR"
+  if [ -d /data/adb/magpie/data ]; then
+    magpie_path=/data/adb/magpie
+  else
+    magpie_path="$MODDIR"
+  fi
 fi
 
 BIN="$magpie_path/bin/magpie"
@@ -131,8 +135,8 @@ lan_ip() {
 magpie_pid() {
   for _p in $(pidof magpie 2>/dev/null); do
     [ -r "/proc/$_p/cmdline" ] || continue
-    case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
-      *-magpie*) echo "$_p"; return 0 ;;
+    case "$(tr '\0' '\n' < "/proc/$_p/cmdline" 2>/dev/null | head -n 1)" in
+      */magpie|magpie) echo "$_p"; return 0 ;;
     esac
   done
   return 1
@@ -146,8 +150,8 @@ running() {
       ''|*[!0-9]*) : ;;
       *)
         if [ -r "/proc/$pid/cmdline" ]; then
-          case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" in
-            *-magpie*) echo "$pid"; return 0 ;;
+          case "$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | head -n 1)" in
+            */magpie|magpie) echo "$pid"; return 0 ;;
           esac
         fi
         ;;

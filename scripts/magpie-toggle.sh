@@ -9,6 +9,14 @@ if [ -z "$MODDIR" ] || [ ! -f "$MODDIR/module.prop" ]; then
   done
 fi
 MP="$MODDIR"
+if [ -f "$MODDIR/scripts/magpie.config" ]; then
+  . "$MODDIR/scripts/magpie.config" 2>/dev/null
+  if [ -n "${magpie_path:-}" ] && [ -d "$magpie_path" ]; then
+    MP="$magpie_path"
+  elif [ -z "${magpie_path:-}" ] && [ -d /data/adb/magpie/data ]; then
+    MP=/data/adb/magpie
+  fi
+fi
 SVC="$MODDIR/scripts/magpie.service"
 ST="$MP/run/.user_stopped"
 
@@ -40,7 +48,22 @@ plugin_pids() {
   for d in /proc/[0-9]*; do
     ex=$(readlink "$d/exe" 2>/dev/null) || continue
     case "$ex" in
-      "$MP"/*/magpie-bun|"$MP"/*/magpie-bun\ \(deleted\)) echo "${d#/proc/}" ;;
+      "$MP"/*/magpie-bun|"$MP"/*/magpie-bun\ \(deleted\)|"$MODDIR"/*/magpie-bun|"$MODDIR"/*/magpie-bun\ \(deleted\)) echo "${d#/proc/}" ;;
+    esac
+  done
+}
+
+# v2.6.4: 主进程判定 = argv[0] 的 basename 是 magpie
+# 旧版用 *-magpie* 通配: 实际 cmdline 是 /data/adb/magpie/bin/magpie serve,
+# "magpie" 前面是 "/" 不是 "-", 永远匹配不到; magpie-bun 反而会被误认
+magpie_pids() {
+  for d in /proc/[0-9]*; do
+    p=${d#/proc/}
+    [ "$p" = "$$" ] && continue
+    [ -r "$d/cmdline" ] || continue
+    a0=$(tr '\000' '\n' < "$d/cmdline" 2>/dev/null | head -n 1)
+    case "$a0" in
+      */magpie|magpie) echo "$p" ;;
     esac
   done
 }
@@ -55,16 +78,19 @@ case "$1" in
     for p in $(plugin_pids); do stop_tree "$p"; done
     sleep 1
     for p in $(workers) $(plugin_pids); do kill -KILL "$p" 2>/dev/null; done
+    # v2.6.4 兜底: 按 argv[0] 再扫一遍主进程, 还活着就 KILL
+    for p in $(magpie_pids); do kill -KILL "$p" 2>/dev/null; done
+    sleep 0.2
     : > "$ST"
     refresh
-    if pidof magpie >/dev/null 2>&1 || [ -n "$(workers)$(plugin_pids)" ]; then
+    if [ -n "$(magpie_pids)$(workers)$(plugin_pids)" ]; then
       echo 'stop failed: processes remain' >&2
       exit 1
     fi
     echo stopped
     ;;
   start)
-    rm -f "$ST"
+    rm -f "$ST" "$MODDIR/run/.user_stopped"
     sh "$SVC" start >/dev/null 2>&1 || { refresh; echo 'start failed' >&2; exit 1; }
     # service.sh 自带单实例检查，恢复日志同步及守护。
     sh "$MODDIR/service.sh" >/dev/null 2>&1
@@ -73,7 +99,7 @@ case "$1" in
     echo started
     ;;
   status)
-    if pidof magpie >/dev/null 2>&1; then echo running; else echo stopped; fi
+    if [ -n "$(magpie_pids)" ] || pidof magpie >/dev/null 2>&1; then echo running; else echo stopped; fi
     ;;
   *) echo 'usage: magpie-toggle.sh stop|start|status' >&2; exit 1 ;;
 esac

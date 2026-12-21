@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.6.3
-versionCode=263
-description=v2.6.3 包内 Bun 升级到 1.5.0（bun-linux-aarch64-android 官方构建，sha256 412c5e4f…dedc5）；沿用 v2.6.2 的按版本号取最大 Bun、runtimes 落位与服务运行时重启。
+version=v2.6.4
+versionCode=264
+description=v2.6.4 修复启停失效：主进程识别把 *-magpie* 通配改成 argv[0]=magpie（旧写法匹配不到 /data/adb/magpie/bin/magpie serve，status.json 恒为已停止、stop 不杀进程）；.user_stopped 统一按数据目录，兼容旧 /data/adb/magpie 布局；stop 兜底 KILL 主进程并同时匹配数据目录的插件宿主；安装后清停止标记并拉起服务
 author=碎屏飞牛
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json

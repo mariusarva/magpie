@@ -17,8 +17,10 @@ fi
 CONF="$MODDIR/scripts/magpie.config"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
-MP=${magpie_path:-$MODDIR}
-[ -d "$MP" ] || MP=$MODDIR
+MP=${magpie_path:-}
+if [ -z "$MP" ] || [ ! -d "$MP" ]; then
+  if [ -d /data/adb/magpie/data ]; then MP=/data/adb/magpie; else MP=$MODDIR; fi
+fi
 MAGPIE_DATA="$MP/data"
 REAL_BIN="$MP/bin/magpie"
 

@@ -29,8 +29,10 @@ fi
 CONF="$MODDIR/scripts/magpie.config"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
-DATA=${magpie_path:-$MODDIR}
-[ -d "$DATA" ] || DATA=$MODDIR
+DATA=${magpie_path:-}
+if [ -z "$DATA" ] || [ ! -d "$DATA" ]; then
+  if [ -d /data/adb/magpie/data ]; then DATA=/data/adb/magpie; else DATA=$MODDIR; fi
+fi
 RUN="$DATA/run"
 LOG="$RUN/update-now.log"
 STATE="$MODDIR/webroot/update.json"

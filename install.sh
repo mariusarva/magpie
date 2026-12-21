@@ -122,10 +122,25 @@ if [ -x "$_pkg_bun" ]; then
   esac
 fi
 
-# ---------- 5.2 服务在跑就重启，让新 Bun / 新脚本立即生效 ----------
-if pidof magpie >/dev/null 2>&1 && [ -f "$FINAL/scripts/magpie.service" ]; then
-  say "- 检测到网关在运行，重启以换用新 Bun"
-  sh "$FINAL/scripts/magpie.service" restart >/dev/null 2>&1
+# ---------- 5.2 清掉旧的「手动停止」标记；在跑就重启，没跑就拉起 (v2.6.4) ----------
+_mp="$FINAL"
+if [ -f "$FINAL/scripts/magpie.config" ]; then
+  . "$FINAL/scripts/magpie.config" 2>/dev/null
+  if [ -n "${magpie_path:-}" ] && [ -d "$magpie_path" ]; then
+    _mp="$magpie_path"
+  elif [ -z "${magpie_path:-}" ] && [ -d /data/adb/magpie/data ]; then
+    _mp=/data/adb/magpie
+  fi
+fi
+rm -f "$_mp/run/.user_stopped" "$FINAL/run/.user_stopped" 2>/dev/null
+if [ -f "$FINAL/scripts/magpie.service" ]; then
+  if pidof magpie >/dev/null 2>&1; then
+    say "- 检测到网关在运行，重启以换用新 Bun"
+    sh "$FINAL/scripts/magpie.service" restart >/dev/null 2>&1
+  else
+    say "- 网关未运行，安装完成后拉起一次"
+    sh "$FINAL/scripts/magpie.service" start >/dev/null 2>&1
+  fi
 fi
 
 # ---------- 6. 自检 ----------

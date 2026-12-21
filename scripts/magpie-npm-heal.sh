@@ -43,8 +43,10 @@ CONF="$MODDIR/scripts/magpie.config"
 # shellcheck disable=SC1090
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
 
-MP=${magpie_path:-$MODDIR}
-[ -d "$MP" ] || MP=$MODDIR
+MP=${magpie_path:-}
+if [ -z "$MP" ] || [ ! -d "$MP" ]; then
+  if [ -d /data/adb/magpie/data ]; then MP=/data/adb/magpie; else MP=$MODDIR; fi
+fi
 CACHE="$MP/data/.cache/magpie/plugin-npm.json"
 SEED="$SELF_DIR/npm-cache-seed.json"
 KEYFILE="$MP/data/web.key"
@@ -106,8 +108,8 @@ fi
 _mp=""
 for _pp in $(pidof magpie 2>/dev/null); do
   [ -r "/proc/$_pp/cmdline" ] || continue
-  case "$(tr '\0' ' ' < "/proc/$_pp/cmdline" 2>/dev/null)" in
-    *-magpie*) _mp=$_pp; break ;;
+  case "$(tr '\0' '\n' < "/proc/$_pp/cmdline" 2>/dev/null | head -n 1)" in
+    */magpie|magpie) _mp=$_pp; break ;;
   esac
 done
 [ -n "$_mp" ] || { say "magpie 未运行，跳过"; exit 0; }

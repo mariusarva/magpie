@@ -45,8 +45,10 @@ CONF="$MODDIR/scripts/magpie.config"
 [ -f "$CONF" ] && . "$CONF" 2>/dev/null
 
 # 数据目录: 配置显式指定且存在就用它，否则跟随模块目录
-DATA=${magpie_path:-$MODDIR}
-[ -d "$DATA" ] || DATA=$MODDIR
+DATA=${magpie_path:-}
+if [ -z "$DATA" ] || [ ! -d "$DATA" ]; then
+  if [ -d /data/adb/magpie/data ]; then DATA=/data/adb/magpie; else DATA=$MODDIR; fi
+fi
 BIN="$DATA/bin/magpie"
 RUN="$DATA/run"
 LOG="$RUN/bin-update.log"
@@ -460,8 +462,8 @@ _do_update() {
     _p=""
     for _c in $(pidof magpie 2>/dev/null); do
       [ -r "/proc/$_c/cmdline" ] || continue
-      case "$(tr '\0' ' ' < "/proc/$_c/cmdline" 2>/dev/null)" in
-        *-magpie*) _p=$_c; break ;;
+      case "$(tr '\0' '\n' < "/proc/$_c/cmdline" 2>/dev/null | head -n 1)" in
+        */magpie|magpie) _p=$_c; break ;;
       esac
     done
     if [ -n "$_p" ]; then

@@ -26,7 +26,11 @@ magpie_path=""
 
 # 数据目录: 配置显式指定且目录存在就用它，否则跟随模块目录
 if [ -z "${magpie_path:-}" ] || [ ! -d "$magpie_path" ]; then
-  magpie_path="$MODDIR"
+  if [ -d /data/adb/magpie/data ]; then
+    magpie_path=/data/adb/magpie
+  else
+    magpie_path="$MODDIR"
+  fi
 fi
 
 PORT=${MAGPIE_ADDR##*:}
@@ -44,8 +48,8 @@ fi
 PID=""
 for _p in $(pidof magpie 2>/dev/null); do
   [ -r "/proc/$_p/cmdline" ] || continue
-  case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
-    *-magpie*) PID=$_p; break ;;
+  case "$(tr '\0' '\n' < "/proc/$_p/cmdline" 2>/dev/null | head -n 1)" in
+    */magpie|magpie) PID=$_p; break ;;
   esac
 done
 if [ -n "$PID" ]; then

@@ -1,3 +1,12 @@
+# v2.6.4
+
+- 主进程识别修正：`scripts/magpie.service`、`scripts/status.sh`、`scripts/magpie-toggle.sh` 把 `*-magpie*` 通配改为按 argv[0] 匹配 `*/magpie|magpie`（取 `/proc/<pid>/cmdline` 第一段）。修「模块装在 `/data/adb/modules/magpie` 等不含 `-magpie` 的路径时 `running()` 恒失败、`status.json` 恒已停止、stop 杀不掉进程、start 起不来」；旧路径 `/data/adb/fta-magpie` 因带 `-magpie` 偶然被匹配到，缺陷长期没暴露。
+- 数据目录统一：`magpie.config` 为空时优先 `/data/adb/magpie`（若其 `data` 存在），否则模块目录，兼容旧布局（`service.sh`、`scripts/magpie.service`、`scripts/status.sh` 及其余 6 个脚本）。
+- `.user_stopped` 统一按数据目录判断（`service.sh`、`install.sh`、`scripts/magpie-toggle.sh`）。
+- `install.sh` 安装收尾清停止标记，未运行时主动 start（在跑才 restart）。
+
+包内 Bun 保持 1.5.0，未回退（`bun/magpie-bun` 解压后 sha256 `412c5e4f3c3bdeb27ff94079e8c24178949da2795cf083eca345e7550a1dedc5`，与 v2.6.3 逐字节相同）。
+
 # v2.6.3
 
 - 包内 Bun 从 1.4.5 升级到 **1.5.0**（`bun-linux-aarch64-android` 官方构建，zip 内 `bun/magpie-bun` 76160369 B，sha256 `9610f78e357d65578f6ce79f0737c8b7ac9e4f0388df43f9986da330b58552df`；解压后二进制 sha256 `412c5e4f3c3bdeb27ff94079e8c24178949da2795cf083eca345e7550a1dedc5`，真机 `--version` 实测 `1.5.0`）。
