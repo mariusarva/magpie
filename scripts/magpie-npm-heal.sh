@@ -108,7 +108,7 @@ fi
 _mp=""
 for _pp in $(pidof magpie 2>/dev/null); do
   [ -r "/proc/$_pp/cmdline" ] || continue
-  case "$(tr '\0' '\n' < "/proc/$_pp/cmdline" 2>/dev/null | head -n 1)" in
+  case "$(timeout 2 /system/bin/toybox tr '\0' '\n' < "/proc/$_pp/cmdline" 2>/dev/null | head -n 1)" in
     */magpie|magpie) _mp=$_pp; break ;;
   esac
 done

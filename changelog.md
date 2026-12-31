@@ -1,3 +1,11 @@
+# v2.6.5
+
+- 网关本体升级：`bin/magpie` 从 `0.1.6446`（sha256 `81a49b648e9b8fd39e40f9733874e0c7f3fd362c98e0cb935b8ee718be53c079`，96,927,906 B）换为 `v0.1.8129` / `0.1.8129`（`magpie-cli-linux-arm64`，sha256 `2a8de8c3ba144c3e355a6ac7bf29feb19fb71433d83cf60203b2ab88fece430f`，123,732,130 B）。
+- tr 超时修复（CPU 空转）：读 `/proc/<pid>/cmdline`、`/proc/<pid>/environ` 的 `tr '\0' ...` 统一改用 `timeout 2 /system/bin/toybox tr ...`，避免 PID 消失后 toybox tr 空转烧 CPU。
+  - `scripts/magpie.service`：新增 `_cmdline()`（`\n`+`head -n 1`）与 `_cmdline_all()`（空格）两个 helper，三处调用点改为 `$(_cmdline "$_p")`、`$(_cmdline "$pid")`、`_cl=$(_cmdline_all "$1")`。
+  - 同根因脚本一并包裹（10 个）：`service.sh`、`fix-magpie-bun.sh`、`scripts/magpie-bin-update.sh`、`scripts/magpie-npm-heal.sh`、`scripts/magpie-plugin-autoupdate.sh`、`scripts/magpie.service`、`scripts/magpie-update-now.sh`、`scripts/status.sh`、`scripts/magpie-toggle.sh`、`scripts/magpie-schedule.sh`。
+- 包内 Bun 保持 1.5.0。
+
 # v2.6.4
 
 - 主进程识别修正：`scripts/magpie.service`、`scripts/status.sh`、`scripts/magpie-toggle.sh` 把 `*-magpie*` 通配改为按 argv[0] 匹配 `*/magpie|magpie`（取 `/proc/<pid>/cmdline` 第一段）。修「模块装在 `/data/adb/modules/magpie` 等不含 `-magpie` 的路径时 `running()` 恒失败、`status.json` 恒已停止、stop 杀不掉进程、start 起不来」；旧路径 `/data/adb/fta-magpie` 因带 `-magpie` 偶然被匹配到，缺陷长期没暴露。

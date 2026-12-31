@@ -316,7 +316,7 @@ lock_holder_alive() { # $1=pid $2=cmdline 关键字
   case "$1" in ''|*[!0-9]*) return 1 ;; esac
   [ -d "/proc/$1" ] || return 1
   kill -0 "$1" 2>/dev/null || return 1
-  _lc=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)
+  _lc=$(timeout 2 /system/bin/toybox tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)
   case "$_lc" in
     *"$2"*) return 0 ;;
   esac
@@ -462,7 +462,7 @@ _do_update() {
     _p=""
     for _c in $(pidof magpie 2>/dev/null); do
       [ -r "/proc/$_c/cmdline" ] || continue
-      case "$(tr '\0' '\n' < "/proc/$_c/cmdline" 2>/dev/null | head -n 1)" in
+      case "$(timeout 2 /system/bin/toybox tr '\0' '\n' < "/proc/$_c/cmdline" 2>/dev/null | head -n 1)" in
         */magpie|magpie) _p=$_c; break ;;
       esac
     done

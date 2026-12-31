@@ -45,7 +45,7 @@ alive() {
   P=$(cat "$PID" 2>/dev/null)
   case "$P" in ''|*[!0-9]*) return 1;; esac
   [ -r /proc/$P/cmdline ] || return 1
-  C=$(tr '\000' ' ' < /proc/$P/cmdline)
+  C=$(timeout 2 /system/bin/toybox tr '\000' ' ' < /proc/$P/cmdline)
   case "$C" in *"$SELF loop"*) kill -0 "$P" 2>/dev/null;; *) return 1;; esac
 }
 status() {

@@ -122,7 +122,7 @@ if [ -d "$LOCK" ]; then
     ''|*[!0-9]*) : ;;
     *)
       if kill -0 "$_p" 2>/dev/null; then
-        case "$(tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
+        case "$(timeout 2 /system/bin/toybox tr '\0' ' ' < "/proc/$_p/cmdline" 2>/dev/null)" in
           *magpie-update-now.sh*) _alive=1 ;;
         esac
       fi

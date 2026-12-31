@@ -126,7 +126,7 @@ if [ -z "$PID" ]; then
   say "! 网关没起来, 手动看日志: $MP/run/magpie.log"
 else
   say "网关 PID: $PID"
-  _env=$(tr '\0' '\n' < "/proc/$PID/environ" 2>/dev/null | grep '^MAGPIE_BUN=')
+  _env=$(timeout 2 /system/bin/toybox tr '\0' '\n' < "/proc/$PID/environ" 2>/dev/null | grep '^MAGPIE_BUN=')
   case "$_env" in
     *"$MP"*) say "✓ $_env" ;;
     "") say "! 网关环境里没有 MAGPIE_BUN（服务脚本可能仍是只查 .cache 的旧版）"

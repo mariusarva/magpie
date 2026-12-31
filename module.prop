@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.6.4
-versionCode=264
-description=v2.6.4 修复启停失效：主进程识别把 *-magpie* 通配改成 argv[0]=magpie（旧写法匹配不到 /data/adb/magpie/bin/magpie serve，status.json 恒为已停止、stop 不杀进程）；.user_stopped 统一按数据目录，兼容旧 /data/adb/magpie 布局；stop 兜底 KILL 主进程并同时匹配数据目录的插件宿主；安装后清停止标记并拉起服务
+version=v2.6.5
+versionCode=265
+description=v2.6.5 网关更新至 v0.1.8129 + tr 超时修复：读 /proc/<pid>/cmdline、environ 的 toybox tr 统一加 timeout 2（magpie.service 抽 _cmdline/_cmdline_all helper，其余 10 个脚本同根因包裹），避免 PID 消失后空转烧 CPU；保留 v2.6.4 主进程识别与数据目录兼容修复
 author=碎屏飞牛
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json

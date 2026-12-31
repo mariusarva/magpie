@@ -90,7 +90,7 @@ for _p in /proc/[0-9]*; do
   _pid=${_p#/proc/}
   [ "$_pid" = "$$" ] && continue
   [ -r "$_p/cmdline" ] || continue
-  _cmd=$(tr '\0' ' ' < "$_p/cmdline" 2>/dev/null)
+  _cmd=$(timeout 2 /system/bin/toybox tr '\0' ' ' < "$_p/cmdline" 2>/dev/null)
   # 必须形如 "sh /path/service.sh" 或 "busybox sh /path/service.sh"，
   # 且脚本路径是第一个参数（后面不能再有别的脚本参数）。
   case "$_cmd" in

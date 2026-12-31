@@ -48,7 +48,7 @@ fi
 PID=""
 for _p in $(pidof magpie 2>/dev/null); do
   [ -r "/proc/$_p/cmdline" ] || continue
-  case "$(tr '\0' '\n' < "/proc/$_p/cmdline" 2>/dev/null | head -n 1)" in
+  case "$(timeout 2 /system/bin/toybox tr '\0' '\n' < "/proc/$_p/cmdline" 2>/dev/null | head -n 1)" in
     */magpie|magpie) PID=$_p; break ;;
   esac
 done

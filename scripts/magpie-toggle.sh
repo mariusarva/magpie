@@ -27,7 +27,7 @@ workers() {
     p=${d#/proc/}
     [ "$p" = "$$" ] && continue
     # 进程可能在枚举后退出，读不到就跳过（别把错误写到终端）
-    cmd=$(tr '\000' ' ' < "$d/cmdline" 2>/dev/null) || continue
+    cmd=$(timeout 2 /system/bin/toybox tr '\000' ' ' < "$d/cmdline" 2>/dev/null) || continue
     [ -n "$cmd" ] || continue
     case " $cmd " in
       *" $MODDIR/service.sh "*|*" $MODDIR/scripts/magpie-bin-update.sh "*|*" $MODDIR/scripts/magpie-plugin-autoupdate.sh "*) echo "$p" ;;
@@ -61,7 +61,7 @@ magpie_pids() {
     p=${d#/proc/}
     [ "$p" = "$$" ] && continue
     [ -r "$d/cmdline" ] || continue
-    a0=$(tr '\000' '\n' < "$d/cmdline" 2>/dev/null | head -n 1)
+    a0=$(timeout 2 /system/bin/toybox tr '\000' '\n' < "$d/cmdline" 2>/dev/null | head -n 1)
     case "$a0" in
       */magpie|magpie) echo "$p" ;;
     esac

@@ -132,10 +132,18 @@ lan_ip() {
 # 2026-11-05 v0.7.0: pidof 与 kill -0 都可能命中已消失/僵尸的 PID，
 # 单独用来判断"服务在不在"会误判。这里必须落到 /proc/PID/cmdline 上，
 # 确认那确实是一个跑到 magpie 二进制的进程。
+# Fta tr 超时: /proc/<pid>/cmdline 读取加 2 秒超时，避免 toybox tr 在 PID 消失后空转
+_cmdline() {
+  timeout 2 /system/bin/toybox tr '\0' '\n' < "/proc/$1/cmdline" 2>/dev/null | head -n 1
+}
+_cmdline_all() {
+  timeout 2 /system/bin/toybox tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null
+}
+
 magpie_pid() {
   for _p in $(pidof magpie 2>/dev/null); do
     [ -r "/proc/$_p/cmdline" ] || continue
-    case "$(tr '\0' '\n' < "/proc/$_p/cmdline" 2>/dev/null | head -n 1)" in
+    case "$(_cmdline "$_p")" in
       */magpie|magpie) echo "$_p"; return 0 ;;
     esac
   done
@@ -150,7 +158,7 @@ running() {
       ''|*[!0-9]*) : ;;
       *)
         if [ -r "/proc/$pid/cmdline" ]; then
-          case "$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | head -n 1)" in
+          case "$(_cmdline "$pid")" in
             */magpie|magpie) echo "$pid"; return 0 ;;
           esac
         fi
@@ -181,7 +189,7 @@ legacy_kind() {
   # $1=pid; 命中则打印 dnsmasq 或 keep, 认不出返回 1
   case "$1" in ''|*[!0-9]*) return 1 ;; esac
   [ -r "/proc/$1/cmdline" ] || return 1
-  _cl=$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)
+  _cl=$(_cmdline_all "$1")
   case "$_cl" in
     *listen-address=::1*) echo dnsmasq; return 0 ;;
     "sleep 2147483647 "*)
