@@ -512,22 +512,23 @@ start() {
       [ -n "$_cvv" ] && [ "$_cvv" = "$_best" ] && _bun="$_cache/magpie-bun"
     fi
     export MAGPIE_BUN="$_bun"
-    # Bun 实体落位: 启动前自愈 —— MAGPIE_BUN 指向的文件没了/空了就重建
+    # Bun 实体落位: 启动前自愈 —— MAGPIE_BUN 指向的文件没了/空了就重建（v2.6.8: 遍历全部候选按版本号取最大）
     if [ -n "${MAGPIE_BUN:-}" ] && { [ ! -x "$MAGPIE_BUN" ] || [ ! -s "$MAGPIE_BUN" ]; }; then
-      _hb="$magpie_path/bun/magpie-bun"
-      if [ -x "$_hb" ] && [ -s "$_hb" ]; then
-        _hv=$("$_hb" --version 2>/dev/null | head -1 | tr -d ' \r'); _hv=${_hv%%+*}
-        case "$_hv" in
-          [0-9]*.[0-9]*.[0-9]*)
-            _hc="$magpie_path/data/.cache/magpie/bun/$_hv"
-            mkdir -p "$_hc" 2>/dev/null
-            rm -f "$_hc/magpie-bun" 2>/dev/null
-            busybox cp -f "$_hb" "$_hc/.magpie-bun.tmp" 2>/dev/null || cp -f "$_hb" "$_hc/.magpie-bun.tmp" 2>/dev/null
-            chmod 755 "$_hc/.magpie-bun.tmp" 2>/dev/null
-            busybox mv -f "$_hc/.magpie-bun.tmp" "$_hc/magpie-bun" 2>/dev/null || mv -f "$_hc/.magpie-bun.tmp" "$_hc/magpie-bun" 2>/dev/null
-            [ -x "$_hc/magpie-bun" ] && [ -s "$_hc/magpie-bun" ] && export MAGPIE_BUN="$_hc/magpie-bun"
-            ;;
-        esac
+      _hb=""; _hv=""
+      for _hcand in "$magpie_path/data/.config/magpie/runtimes/bun"/*/magpie-bun "$magpie_path/bun/magpie-bun" "$magpie_path/bun/magpie-bun.pristine" "$magpie_path/data/.cache/magpie/bun"/*/magpie-bun; do
+        [ -x "$_hcand" ] && [ -s "$_hcand" ] || continue
+        _hcv=$("$_hcand" --version 2>/dev/null | head -1 | tr -d ' \r'); _hcv=${_hcv%%+*}
+        case "$_hcv" in [0-9]*.[0-9]*.[0-9]*) ;; *) continue ;; esac
+        if [ -z "$_hv" ] || _ver_gt "$_hcv" "$_hv"; then _hb="$_hcand"; _hv="$_hcv"; fi
+      done
+      if [ -n "$_hb" ]; then
+        _hc="$magpie_path/data/.cache/magpie/bun/$_hv"
+        mkdir -p "$_hc" 2>/dev/null
+        rm -f "$_hc/magpie-bun" 2>/dev/null
+        busybox cp -f "$_hb" "$_hc/.magpie-bun.tmp" 2>/dev/null || cp -f "$_hb" "$_hc/.magpie-bun.tmp" 2>/dev/null
+        chmod 755 "$_hc/.magpie-bun.tmp" 2>/dev/null
+        busybox mv -f "$_hc/.magpie-bun.tmp" "$_hc/magpie-bun" 2>/dev/null || mv -f "$_hc/.magpie-bun.tmp" "$_hc/magpie-bun" 2>/dev/null
+        [ -x "$_hc/magpie-bun" ] && [ -s "$_hc/magpie-bun" ] && export MAGPIE_BUN="$_hc/magpie-bun"
       fi
     fi
   fi

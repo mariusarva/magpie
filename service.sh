@@ -231,6 +231,9 @@ clean_logs() {
 
   wlog() { echo "$(date +'%Y-%m-%d %H:%M:%S') $1" >> "$WATCH_LOG" 2>/dev/null; }
 
+  # v2.6.8: 看门狗自愈候选与 scripts/magpie.service 选型口径一致 —— 遍历全部候选按版本号取最大
+  _ver_gt() { _vg_i=1; while [ "$_vg_i" -le 3 ]; do _vg_x=$(echo "$1"|cut -d. -f"$_vg_i"); _vg_y=$(echo "$2"|cut -d. -f"$_vg_i"); [ -n "$_vg_x" ]||_vg_x=0; [ -n "$_vg_y" ]||_vg_y=0; [ "$_vg_x" -gt "$_vg_y" ] 2>/dev/null && return 0; [ "$_vg_x" -lt "$_vg_y" ] 2>/dev/null && return 1; _vg_i=$((_vg_i+1)); done; return 1; }
+
   while :; do
     sleep 20
     # Bun 看门狗自愈: 运行中实例的 MAGPIE_BUN 指向的文件没了/空了就按实例环境重建
@@ -239,12 +242,14 @@ clean_logs() {
       [ -n "$_mpid" ] && [ -d "/proc/$_mpid" ] && {
         _mb=$(timeout 2 /system/bin/toybox tr '\0' '\n' < "/proc/$_mpid/environ" 2>/dev/null | sed -n 's/^MAGPIE_BUN=//p' | head -1)
         if [ -n "$_mb" ] && { [ ! -x "$_mb" ] || [ ! -s "$_mb" ]; }; then
-          _sb=""
-          for _c in "$MP/bun/magpie-bun" "$MP/bun/magpie-bun.pristine" "$MP/data/.config/magpie/runtimes/bun"/*/magpie-bun "$MP/data/.cache/magpie/bun"/*/magpie-bun; do
-            if [ -x "$_c" ] && [ -s "$_c" ]; then _sb="$_c"; break; fi
+          _sb=""; _sv=""
+          for _c in "$MP/data/.config/magpie/runtimes/bun"/*/magpie-bun "$MP/bun/magpie-bun" "$MP/bun/magpie-bun.pristine" "$MP/data/.cache/magpie/bun"/*/magpie-bun; do
+            [ -x "$_c" ] && [ -s "$_c" ] || continue
+            _v=$("$_c" --version 2>/dev/null | head -1 | tr -d ' \r'); _v=${_v%%+*}
+            case "$_v" in [0-9]*.[0-9]*.[0-9]*) ;; *) continue ;; esac
+            if [ -z "$_sv" ] || _ver_gt "$_v" "$_sv"; then _sb="$_c"; _sv="$_v"; fi
           done
           if [ -n "$_sb" ]; then
-            _sv=$("$_sb" --version 2>/dev/null | head -1 | tr -d ' \r'); _sv=${_sv%%+*}
             _sd=$(dirname "$_mb"); mkdir -p "$_sd" 2>/dev/null
             rm -f "$_mb" 2>/dev/null
             busybox cp -f "$_sb" "$_sd/.magpie-bun.tmp" 2>/dev/null || cp -f "$_sb" "$_sd/.magpie-bun.tmp" 2>/dev/null

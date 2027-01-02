@@ -1,3 +1,12 @@
+# v2.6.8
+
+- 通用版（不含任何设备/路径专属改写，保留 `scripts/magpie-schedule.sh`）。
+- Bun 自愈候选选型统一按版本号取最大（与 `scripts/magpie.service` 启动选型口径一致）：
+  - `service.sh` 看门狗自愈：候选选择由「第一个可执行即用」改为遍历 `runtimes/bun/*/magpie-bun`、`bun/magpie-bun`、`bun/magpie-bun.pristine`、`.cache/magpie/bun/*/magpie-bun`，逐个 `--version` 校验版本号（非法输出跳过），取版本号最大者重建实例 `MAGPIE_BUN` 并写 `watchdog.log`。
+  - `scripts/magpie.service` 启动前自愈：不再固定从 `$magpie_path/bun/magpie-bun` 重建，改为遍历全部候选取版本号最大者，重建到 `data/.cache/magpie/bun/<版本>/magpie-bun` 并重新 `export MAGPIE_BUN`；候选全不存在时不动作。
+- 其余同 v2.6.7（Bun 缓存三处自愈、默认省电配置、tr 超时修复、argv[0] 主进程识别、数据目录兼容）。
+- 包内 Bun 保持 1.5.0。
+
 # v2.6.7
 
 - 通用版（不含任何设备/路径专属改写，保留 `scripts/magpie-schedule.sh`）。

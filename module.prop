@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.6.7
-versionCode=267
-description=v2.6.7 通用版：Bun 缓存自愈（实体落位/启动前/看门狗）+ 默认省电（GOMAXPROCS=2、本地脱敏模型默认关、trae-cn checkin 默认关，v2.6.6 起）；v2.6.5 网关更新至 v0.1.8129 + tr 超时修复：读 /proc/<pid>/cmdline、environ 的 toybox tr 统一加 timeout 2（magpie.service 抽 _cmdline/_cmdline_all helper，其余 10 个脚本同根因包裹），避免 PID 消失后空转烧 CPU；保留 v2.6.4 主进程识别与数据目录兼容修复
+version=v2.6.8
+versionCode=268
+description=v2.6.8 通用版：Bun 自愈候选统一按版本号取最大（看门狗/启动前自愈与 magpie.service 选型一致）；v2.6.7 通用版：Bun 缓存自愈（实体落位/启动前/看门狗）+ 默认省电（GOMAXPROCS=2、本地脱敏模型默认关、trae-cn checkin 默认关，v2.6.6 起）；v2.6.5 网关更新至 v0.1.8129 + tr 超时修复：读 /proc/<pid>/cmdline、environ 的 toybox tr 统一加 timeout 2（magpie.service 抽 _cmdline/_cmdline_all helper，其余 10 个脚本同根因包裹），避免 PID 消失后空转烧 CPU；保留 v2.6.4 主进程识别与数据目录兼容修复
 author=碎屏飞牛
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json

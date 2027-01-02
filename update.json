@@ -1,8 +1,8 @@
 {
-  "version": "v2.6.7",
-  "versionCode": 267,
+  "version": "v2.6.8",
+  "versionCode": 268,
   "bun": "1.5.0",
-  "zipUrl": "https://cnb.cool/fta-fork/magpie/-/releases/download/v2.6.7/magpie-v2.6.7.zip",
+  "zipUrl": "https://cnb.cool/fta-fork/magpie/-/releases/download/v2.6.8/magpie-v2.6.8.zip",
   "changelog": "https://raw.githubusercontent.com/mariusarva/magpie/main/changelog.md",
-  "zipSize": 131816111
+  "zipSize": 131816459
 }
