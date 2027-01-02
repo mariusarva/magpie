@@ -122,6 +122,64 @@ if [ -x "$_pkg_bun" ]; then
   esac
 fi
 
+# ---------- 5.2 前置：默认省电配置注入 (v2.6.6) ----------
+# 新装/升级时把两个默认值写进 data/.config/magpie/settings.json：
+#   redactModelOff=true（本地脱敏模型默认关）、pluginCheckins["trae-cn"]=false
+# 规则：文件不存在 → 写最小 JSON；已存在 → 只补缺失键，已有键一个字节不动；
+#      结构认不出（非逐行缩进 JSON）→ 跳过并记 install.log，绝不破坏原文件。
+seed_defaults() {
+  _sd_base="$1"
+  _sd_dir="$_sd_base/data/.config/magpie"
+  _sd_set="$_sd_dir/settings.json"
+  mkdir -p "$_sd_dir" 2>/dev/null
+  if [ ! -f "$_sd_set" ]; then
+    if printf '{\n  "redactModelOff": true,\n  "pluginCheckins": {\n    "trae-cn": false\n  }\n}\n' > "$_sd_set" 2>/dev/null; then
+      chmod 600 "$_sd_set" 2>/dev/null
+      say "- 已写入默认 settings.json（redactModelOff=true / trae-cn=false）"
+    else
+      say "! 默认 settings.json 写入失败：$_sd_set"
+    fi
+    return 0
+  fi
+
+  _sd_bak="$_sd_set.seedtmp"
+  cp -f "$_sd_set" "$_sd_bak" 2>/dev/null
+  _sd_chg=0
+
+  if ! grep -q '"redactModelOff"' "$_sd_set" 2>/dev/null; then
+    if grep -q '^[ ]*"redactModelAuto"[ ]*:' "$_sd_set" 2>/dev/null; then
+      sed -i 's|^\([ ]*\)"redactModelAuto"[ ]*:|\1"redactModelOff": true,\n\1"redactModelAuto":|' "$_sd_set" 2>/dev/null
+      if grep -q '"redactModelOff"' "$_sd_set" 2>/dev/null; then
+        _sd_chg=$((_sd_chg + 1))
+      else
+        cp -f "$_sd_bak" "$_sd_set" 2>/dev/null
+        say "! redactModelOff 注入失败已回滚：$_sd_set"
+      fi
+    else
+      say "- settings.json 无 \"redactModelAuto\" 行，跳过 redactModelOff 注入"
+    fi
+  fi
+
+  if ! grep -q '"trae-cn"' "$_sd_set" 2>/dev/null; then
+    if grep -q '^[ ]*"pluginCheckins"[ ]*:[ ]*{[ ]*$' "$_sd_set" 2>/dev/null; then
+      sed -i 's|^\([ ]*"pluginCheckins"[[:space:]]*:[[:space:]]*{[[:space:]]*$\)|\1\n    "trae-cn": false,|' "$_sd_set" 2>/dev/null
+      if grep -q '"trae-cn"' "$_sd_set" 2>/dev/null; then
+        _sd_chg=$((_sd_chg + 1))
+      else
+        cp -f "$_sd_bak" "$_sd_set" 2>/dev/null
+        _sd_chg=0
+        say "! trae-cn 注入失败已回滚：$_sd_set"
+      fi
+    else
+      say "- settings.json 的 pluginCheckins 结构不便插入，跳过 trae-cn 默认关"
+    fi
+  fi
+
+  rm -f "$_sd_bak" 2>/dev/null
+  [ "$_sd_chg" -gt 0 ] && say "- 默认省电配置已补键 $_sd_chg 项（redactModelOff / trae-cn）"
+  return 0
+}
+
 # ---------- 5.2 清掉旧的「手动停止」标记；在跑就重启，没跑就拉起 (v2.6.4) ----------
 _mp="$FINAL"
 if [ -f "$FINAL/scripts/magpie.config" ]; then
@@ -132,6 +190,8 @@ if [ -f "$FINAL/scripts/magpie.config" ]; then
     _mp=/data/adb/magpie
   fi
 fi
+# 5.2.1 默认省电配置注入 (v2.6.6)：先确保 settings.json 默认值落盘，再拉起服务
+seed_defaults "$_mp"
 rm -f "$_mp/run/.user_stopped" "$FINAL/run/.user_stopped" 2>/dev/null
 if [ -f "$FINAL/scripts/magpie.service" ]; then
   if pidof magpie >/dev/null 2>&1; then

@@ -1,7 +1,7 @@
 id=magpie
 name=Magpie AI 网关
-version=v2.6.5
-versionCode=265
-description=v2.6.5 网关更新至 v0.1.8129 + tr 超时修复：读 /proc/<pid>/cmdline、environ 的 toybox tr 统一加 timeout 2（magpie.service 抽 _cmdline/_cmdline_all helper，其余 10 个脚本同根因包裹），避免 PID 消失后空转烧 CPU；保留 v2.6.4 主进程识别与数据目录兼容修复
+version=v2.6.6
+versionCode=266
+description=v2.6.6 默认省电：GOMAXPROCS=2、本地脱敏模型默认关、trae-cn checkin 默认关（2027-01-02）；v2.6.5 网关更新至 v0.1.8129 + tr 超时修复：读 /proc/<pid>/cmdline、environ 的 toybox tr 统一加 timeout 2（magpie.service 抽 _cmdline/_cmdline_all helper，其余 10 个脚本同根因包裹），避免 PID 消失后空转烧 CPU；保留 v2.6.4 主进程识别与数据目录兼容修复
 author=碎屏飞牛
 updateJson=https://raw.githubusercontent.com/mariusarva/magpie/main/update.json
