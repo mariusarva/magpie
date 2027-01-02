@@ -502,13 +502,34 @@ start() {
     if [ -n "$_cvv" ] && [ "$_cvv" = "$_best" ]; then
       _bun="$_cache/magpie-bun"
     else
-      ln -sfn "$_bun" "$_cache/magpie-bun" 2>/dev/null ||
-        cp -f "$_bun" "$_cache/magpie-bun" 2>/dev/null
+      # Bun 实体落位: 缓存必须是可执行实体文件, 不能是指向 bun/ 的软链; 先删旧文件再写 .tmp 原子替换
+      rm -f "$_cache/magpie-bun" 2>/dev/null
+      busybox cp -f "$_bun" "$_cache/.magpie-bun.tmp" 2>/dev/null || cp -f "$_bun" "$_cache/.magpie-bun.tmp" 2>/dev/null
+      chmod 755 "$_cache/.magpie-bun.tmp" 2>/dev/null
+      busybox mv -f "$_cache/.magpie-bun.tmp" "$_cache/magpie-bun" 2>/dev/null || mv -f "$_cache/.magpie-bun.tmp" "$_cache/magpie-bun" 2>/dev/null
       _cv=$("$_cache/magpie-bun" --version 2>/dev/null | head -1 | tr -d ' \r')
       _cvv=${_cv%%+*}
       [ -n "$_cvv" ] && [ "$_cvv" = "$_best" ] && _bun="$_cache/magpie-bun"
     fi
     export MAGPIE_BUN="$_bun"
+    # Bun 实体落位: 启动前自愈 —— MAGPIE_BUN 指向的文件没了/空了就重建
+    if [ -n "${MAGPIE_BUN:-}" ] && { [ ! -x "$MAGPIE_BUN" ] || [ ! -s "$MAGPIE_BUN" ]; }; then
+      _hb="$magpie_path/bun/magpie-bun"
+      if [ -x "$_hb" ] && [ -s "$_hb" ]; then
+        _hv=$("$_hb" --version 2>/dev/null | head -1 | tr -d ' \r'); _hv=${_hv%%+*}
+        case "$_hv" in
+          [0-9]*.[0-9]*.[0-9]*)
+            _hc="$magpie_path/data/.cache/magpie/bun/$_hv"
+            mkdir -p "$_hc" 2>/dev/null
+            rm -f "$_hc/magpie-bun" 2>/dev/null
+            busybox cp -f "$_hb" "$_hc/.magpie-bun.tmp" 2>/dev/null || cp -f "$_hb" "$_hc/.magpie-bun.tmp" 2>/dev/null
+            chmod 755 "$_hc/.magpie-bun.tmp" 2>/dev/null
+            busybox mv -f "$_hc/.magpie-bun.tmp" "$_hc/magpie-bun" 2>/dev/null || mv -f "$_hc/.magpie-bun.tmp" "$_hc/magpie-bun" 2>/dev/null
+            [ -x "$_hc/magpie-bun" ] && [ -s "$_hc/magpie-bun" ] && export MAGPIE_BUN="$_hc/magpie-bun"
+            ;;
+        esac
+      fi
+    fi
   fi
   # Bun 在 Android 上把 /data/local/tmp 写死在源码里当临时目录 (上游 #46775),
   # 不认 TMPDIR。个别 ROM 没有这个目录, bun add 会直接失败。

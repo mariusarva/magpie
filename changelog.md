@@ -1,3 +1,13 @@
+# v2.6.7
+
+- 通用版（不含任何设备/路径专属改写，保留 `scripts/magpie-schedule.sh`）。
+- Bun 缓存自愈三处：
+  - `scripts/magpie.service` 缓存落位：由软链改为实体文件（删旧 → `cp -f` 到 `.magpie-bun.tmp` → `chmod 755` → `mv -f` 原子替换），避免缓存软链在模块目录变动后悬空。
+  - `scripts/magpie.service` 启动前自愈：`export MAGPIE_BUN` 后若目标不存在或为空，从 `$magpie_path/bun/magpie-bun` 取版本并重建 `$magpie_path/data/.cache/magpie/bun/<版本>/magpie-bun`（`.tmp` 原子替换）后重新 export。
+  - `service.sh` 看门狗自愈：每 20s 读 `$MP/run/magpie.pid` → `timeout 2 /system/bin/toybox tr '\0' '\n' < /proc/<pid>/environ` 取 `MAGPIE_BUN`，缺失/为空则按候选（`bun/magpie-bun`、`bun/magpie-bun.pristine`、`runtimes/bun/*/magpie-bun`、`.cache/magpie/bun/*/magpie-bun`）重建并写 `watchdog.log`。
+- 承接 v2.6.6 默认省电三改：`MAGPIE_GOMAXPROCS=2`；`install.sh seed_defaults()` 默认 `redactModelOff=true`、`pluginCheckins.trae-cn=false`。
+- 包内 Bun 保持 1.5.0。
+
 # v2.6.6
 
 - 模块默认省电：`scripts/magpie.config` 的 `MAGPIE_GOMAXPROCS` 由 `4` 改为 `2`（`GOMAXPROCS` / `OMP_NUM_THREADS` / `ORT_NUM_THREADS` 全部跟随该值）。

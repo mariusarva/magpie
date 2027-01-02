@@ -233,6 +233,28 @@ clean_logs() {
 
   while :; do
     sleep 20
+    # Bun 看门狗自愈: 运行中实例的 MAGPIE_BUN 指向的文件没了/空了就按实例环境重建
+    if [ -f "$MP/run/magpie.pid" ]; then
+      _mpid=$(cat "$MP/run/magpie.pid" 2>/dev/null)
+      [ -n "$_mpid" ] && [ -d "/proc/$_mpid" ] && {
+        _mb=$(timeout 2 /system/bin/toybox tr '\0' '\n' < "/proc/$_mpid/environ" 2>/dev/null | sed -n 's/^MAGPIE_BUN=//p' | head -1)
+        if [ -n "$_mb" ] && { [ ! -x "$_mb" ] || [ ! -s "$_mb" ]; }; then
+          _sb=""
+          for _c in "$MP/bun/magpie-bun" "$MP/bun/magpie-bun.pristine" "$MP/data/.config/magpie/runtimes/bun"/*/magpie-bun "$MP/data/.cache/magpie/bun"/*/magpie-bun; do
+            if [ -x "$_c" ] && [ -s "$_c" ]; then _sb="$_c"; break; fi
+          done
+          if [ -n "$_sb" ]; then
+            _sv=$("$_sb" --version 2>/dev/null | head -1 | tr -d ' \r'); _sv=${_sv%%+*}
+            _sd=$(dirname "$_mb"); mkdir -p "$_sd" 2>/dev/null
+            rm -f "$_mb" 2>/dev/null
+            busybox cp -f "$_sb" "$_sd/.magpie-bun.tmp" 2>/dev/null || cp -f "$_sb" "$_sd/.magpie-bun.tmp" 2>/dev/null
+            chmod 755 "$_sd/.magpie-bun.tmp" 2>/dev/null
+            busybox mv -f "$_sd/.magpie-bun.tmp" "$_mb" 2>/dev/null || mv -f "$_sd/.magpie-bun.tmp" "$_mb" 2>/dev/null
+            [ -s "$_mb" ] && wlog "Bun 缓存丢失/损坏, 已按实例环境自愈重建: $_mb (版本 ${_sv:-?})"
+          fi
+        fi
+      }
+    fi
 
     # 模块被禁用 / 被删除了, 守护自动退出
     [ -f "$MODDIR/disable" ] && { wlog "模块已禁用, 守护退出"; exit 0; }
